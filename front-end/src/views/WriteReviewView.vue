@@ -1,446 +1,288 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { api } from '../services/api'
-import { googleBooksApi } from '../services/googleBooks'
-import { getMockBookDetails } from '../services/mockBooks'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getApiErrorMessage } from '@/services/api'
+import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
+import { reviewsApi, type Review } from '@/services/reviews'
+import { shelfApi, type ShelfItem } from '@/services/shelf'
+import { aiApi, useAiStatus, type ReviewAssistResult } from '@/services/ai'
+import { useToast } from '@/composables/useToast'
+import { useConfirm } from '@/composables/useConfirm'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import BookCover from '@/components/ui/BookCover.vue'
+import StarRating from '@/components/ui/StarRating.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import AiBadge from '@/components/ui/AiBadge.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import mascotReading from '@/assets/images/mascote-3.png'
+import mascotAlert from '@/assets/images/mascote-4.png'
 
-import dunaCover from '../assets/images/duna_cover.png'
-import orwellCover from '../assets/images/1984_cover.png'
-import hobbitCover from '../assets/images/o_hobbit_cover.png'
-import alquimistaCover from '../assets/images/o_alquimista_cover.png'
-import nomeVentoCover from '../assets/images/o_nome_do_vento_cover.png'
-import atelierCover from '../assets/images/atelier_cover.png'
-import objetosCover from '../assets/images/objetos_cortantes_cover.png'
-import sapiensCover from '../assets/images/sapiens_cover.png'
-import atomicCover from '../assets/images/atomic_habits_cover.png'
+const COMMENT_MAX = 2000
+const POLISH_MIN = 40
 
-const coverMapping: Record<string, string> = {
-  'oN-ODwAAQBAJ': atelierCover,
-  'L_SjAgAAQBAJ': nomeVentoCover,
-  'oT9-DwAAQBAJ': dunaCover,
-  '1N8zEAAAQBAJ': orwellCover,
-  '0s1u9iT788AC': hobbitCover,
-  'qjZPAAAAMAAJ': objetosCover,
-  'w9P3BAAAQBAJ': sapiensCover,
-  'W1_LDQAAQBAJ': atomicCover,
-  'o3v8AgAAQBAJ': alquimistaCover
-}
-
-const router = useRouter()
 const route = useRoute()
+const router = useRouter()
+const toast = useToast()
+const { confirm: confirmDialog } = useConfirm()
+const { status: aiStatus } = useAiStatus()
 
-const bookId = route.params.id as string
+const bookId = String(route.params.id ?? '')
+const book = ref<BookSummary | null>(null)
+const shelfItem = ref<ShelfItem | null>(null)
+const existingReview = ref<Review | null>(null)
 const loading = ref(true)
-const book = ref({
-  title: '',
-  author: '',
-  cover: '',
-  pages: 0,
-  startDate: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
-  endDate: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
-})
+const errorMessage = ref('')
 
-const reviewRating = ref(4)
-const reviewText = ref('')
-const tags = ref(['Fantasia', 'Magia', 'Épico'])
+const rating = ref(0)
+const comment = ref('')
+const publishing = ref(false)
+const deleting = ref(false)
+const ratingError = ref('')
 
-const desktopPlaceholder = `O que você achou do livro? Compartilhe sua experiência com a comunidade...
+const assist = ref<ReviewAssistResult | null>(null)
+const assistLoading = ref<'' | 'questions' | 'polish'>('')
+const assistError = ref('')
 
-Dicas do que escrever:
-• Pontos fortes e fracos
-• Personagens favoritos
-• Citações marcantes
-• Recomenda para quem?`
+const assistEnabled = computed(() => Boolean(aiStatus.value?.enabled && aiStatus.value.features.includes('reviewAssist')))
+const canPolish = computed(() => comment.value.trim().length >= POLISH_MIN)
+const isEditing = computed(() => Boolean(existingReview.value))
 
-const mobilePlaceholder = `O que você achou do livro? Compartilhe sua experiência com a comunidade...`
+const formatDate = (value: string) => new Date(value).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
 
-const fetchBookDetails = async () => {
+const load = async () => {
   loading.value = true
+  errorMessage.value = ''
   try {
-    const response = await googleBooksApi.getVolume(bookId)
-    const volumeInfo = response.data.volumeInfo || {}
-    book.value = {
-      title: volumeInfo.title || 'Título desconhecido',
-      author: volumeInfo.authors ? volumeInfo.authors[0] : 'Autor desconhecido',
-      cover: volumeInfo.imageLinks?.thumbnail || coverMapping[bookId] || '',
-      pages: volumeInfo.pageCount || 250,
-      startDate: book.value.startDate,
-      endDate: book.value.endDate
+    const [volumeRes, reviewRes, shelfRes] = await Promise.all([
+      catalogApi.getVolume(bookId),
+      reviewsApi.list({ bookId, userId: 'me', limit: 1 }).catch(() => ({ data: [] as Review[] })),
+      shelfApi.list().catch(() => ({ data: [] as ShelfItem[] })),
+    ])
+    book.value = volumeToSummary(volumeRes.data)
+    existingReview.value = reviewRes.data[0] ?? null
+    shelfItem.value = shelfRes.data.find((item) => item.bookId === bookId) ?? null
+    if (existingReview.value) {
+      rating.value = existingReview.value.rating
+      comment.value = existingReview.value.comment ?? ''
     }
-  } catch (err) {
-    console.error('Erro ao buscar detalhes do livro para resenha:', err)
-    // Fallback to offline mock book details
-    const mock = getMockBookDetails(bookId)
-    book.value = {
-      title: mock.title,
-      author: mock.author,
-      cover: mock.cover || coverMapping[bookId] || '',
-      pages: mock.pages,
-      startDate: book.value.startDate,
-      endDate: book.value.endDate
-    }
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error, 'Não foi possível carregar o livro para a resenha.')
   } finally {
     loading.value = false
   }
 }
 
-const addTag = () => {
-  const newTag = prompt('Digite a nova tag:')
-  if (newTag && newTag.trim()) {
-    tags.value.push(newTag.trim())
-  }
-}
-
-const goBack = () => {
-  router.push('/livro/' + bookId)
-}
-
-const publishReview = async () => {
-  if (!reviewText.value.trim()) {
-    alert('Por favor, escreva sua resenha antes de publicar!')
+const publish = async () => {
+  ratingError.value = ''
+  if (rating.value < 1) {
+    ratingError.value = 'Escolha de 1 a 5 estrelas antes de publicar.'
+    toast.mascot('Escolha uma nota em estrelas para a sua resenha.', { title: 'Falta pouco!', image: mascotAlert })
     return
   }
-  
+  if (!book.value || publishing.value) return
+
+  publishing.value = true
   try {
-    // Ensure book exists in backend DB first
-    try {
-      await api.post('/books', {
-        id: bookId,
-        title: book.value.title,
-        author: book.value.author,
-        description: '',
-        coverUrl: book.value.cover
-      })
-    } catch (err) {
-      console.log('Book might already exist', err)
+    await booksApi.register(summaryToPayload(book.value))
+    const payload = { rating: rating.value, comment: comment.value.trim() || null }
+    if (existingReview.value) {
+      await reviewsApi.update(existingReview.value.id, payload)
+      toast.success('Resenha atualizada.')
+    } else {
+      await reviewsApi.create({ bookId, ...payload })
+      toast.success('Resenha publicada na comunidade!')
     }
-
-    // Add review
-    await api.post('/reviews', {
-      bookId: bookId,
-      rating: reviewRating.value,
-      comment: reviewText.value
-    })
-
-    alert('Resenha publicada com sucesso na comunidade!')
-    router.push('/comunidade')
-  } catch (err) {
-    console.error('Erro ao publicar resenha:', err)
-    alert('Erro ao publicar resenha.')
+    router.push(`/livro/${bookId}`)
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Erro ao publicar a resenha.'))
+  } finally {
+    publishing.value = false
   }
 }
 
-onMounted(() => {
-  fetchBookDetails()
-})
+const remove = async () => {
+  if (!existingReview.value) return
+  const confirmed = await confirmDialog({
+    title: 'Excluir sua resenha?',
+    message: 'A avaliação e o comentário serão removidos da comunidade. Esta ação não pode ser desfeita.',
+    confirmLabel: 'Excluir',
+    cancelLabel: 'Cancelar',
+    tone: 'danger',
+    image: mascotAlert,
+  })
+  if (!confirmed) return
+  deleting.value = true
+  try {
+    await reviewsApi.remove(existingReview.value.id)
+    toast.info('Resenha excluída.')
+    router.push(`/livro/${bookId}`)
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Não foi possível excluir a resenha.'))
+  } finally {
+    deleting.value = false
+  }
+}
+
+const requestAssist = async (mode: 'questions' | 'polish') => {
+  if (!book.value || assistLoading.value) return
+  if (mode === 'polish' && !canPolish.value) return
+  assistLoading.value = mode
+  assistError.value = ''
+  assist.value = null
+  try {
+    await booksApi.register(summaryToPayload(book.value))
+    const res = await aiApi.reviewAssist({ bookId, draft: comment.value, rating: rating.value || 3, mode })
+    assist.value = res.data
+  } catch (error) {
+    assistError.value = getApiErrorMessage(error, 'A IA não conseguiu ajudar agora. Tente novamente.')
+  } finally {
+    assistLoading.value = ''
+  }
+}
+
+const applyPolished = () => {
+  if (assist.value?.mode !== 'polish') return
+  comment.value = assist.value.polished.slice(0, COMMENT_MAX)
+  assist.value = null
+  toast.success('Texto atualizado. Revise antes de publicar.')
+}
+
+onMounted(load)
 </script>
 
 <template>
-  <div class="select-none font-poppins text-[#13213C] pb-6">
+  <div class="space-y-6">
+    <PageHeader :title="isEditing ? 'Editar resenha' : 'Escrever resenha'" :back="`/livro/${bookId}`" compact />
 
-    <!-- Loading State -->
-    <div v-if="loading" class="min-h-[60vh] flex flex-col items-center justify-center space-y-4">
-      <svg class="animate-spin h-10 w-10 text-[#E09A1C]" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-      </svg>
-      <span class="text-sm text-gray-400 font-bold uppercase tracking-wider animate-pulse">Carregando livro para resenha...</span>
+    <div v-if="loading" class="grid gap-6 lg:grid-cols-3" aria-busy="true">
+      <div class="card flex gap-4 p-5">
+        <div class="skeleton h-24 w-16"></div>
+        <div class="flex-1 space-y-2 py-1"><div class="skeleton h-5 w-3/4"></div><div class="skeleton h-4 w-1/2"></div></div>
+      </div>
+      <div class="card h-72 lg:col-span-2"><div class="skeleton m-6 h-56"></div></div>
     </div>
 
-    <!-- Main Content -->
-    <template v-else>
-      <div class="hidden lg:block space-y-6">
-      
-      
-      <div class="flex items-center justify-between pb-3 border-b border-[#B06E02]/10 mb-6">
-        <div class="flex items-center gap-4">
-          <button 
-            @click="goBack" 
-            class="p-2 text-[#13213C] hover:text-[#B06E02] transition-colors cursor-pointer"
-          >
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-          </button>
-          <span class="text-3xl font-bold text-[#13213C]">Escrever Resenha</span>
-        </div>
-        
-        <div class="flex items-center gap-3 text-[#FCAE1E]">
-          <button class="p-2 hover:bg-[#FFF5CD]/50 rounded-xl transition cursor-pointer">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-          </button>
-          <button class="p-2 hover:bg-[#FFF5CD]/50 rounded-xl transition cursor-pointer">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </button>
-        </div>
+    <EmptyState v-else-if="!book" title="Não foi possível abrir o livro." :description="errorMessage" :image="mascotReading">
+      <button type="button" class="btn btn-primary btn-sm" @click="load">Tentar novamente</button>
+    </EmptyState>
+
+    <form v-else class="grid gap-6 lg:grid-cols-3" novalidate @submit.prevent="publish">
+      <div class="space-y-6 lg:col-span-1">
+        <section class="card flex items-center gap-4 p-5">
+          <BookCover :src="book.cover" :title="book.title" size-class="w-16 h-24" eager />
+          <div class="min-w-0 flex-1">
+            <h2 class="line-clamp-2 text-base font-bold leading-snug text-fg">{{ book.title }}</h2>
+            <p class="mt-0.5 truncate text-xs font-semibold text-fg-muted">{{ book.author }}</p>
+            <span v-if="shelfItem" class="mt-2 inline-block rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold text-primary">
+              {{ shelfItem.status }}
+            </span>
+          </div>
+        </section>
+
+        <section class="card space-y-3 p-5" aria-labelledby="rating-title">
+          <h3 id="rating-title" class="section-title">Sua avaliação</h3>
+          <StarRating v-model="rating" size="lg" show-value label="Nota da resenha" />
+          <p v-if="ratingError" role="alert" class="text-xs font-semibold text-danger">{{ ratingError }}</p>
+          <p v-else class="text-xs font-medium text-fg-muted">Use as setas do teclado ou clique nas estrelas.</p>
+        </section>
+
+        <section v-if="shelfItem" class="card space-y-3 p-5" aria-labelledby="reading-title">
+          <h3 id="reading-title" class="section-title">Sua leitura</h3>
+          <dl class="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <dt class="font-semibold uppercase tracking-wide text-fg-muted">Adicionado</dt>
+              <dd class="mt-1 font-bold text-fg">{{ formatDate(shelfItem.createdAt) }}</dd>
+            </div>
+            <div>
+              <dt class="font-semibold uppercase tracking-wide text-fg-muted">{{ shelfItem.status === 'Lido' ? 'Concluído' : 'Atualizado' }}</dt>
+              <dd class="mt-1 font-bold text-fg">{{ formatDate(shelfItem.updatedAt) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section v-if="existingReview" class="card-muted p-4 text-xs text-fg-muted">
+          Você publicou esta resenha em <span class="font-bold text-fg">{{ formatDate(existingReview.createdAt) }}</span>. Ao salvar, a versão anterior é substituída.
+        </section>
       </div>
 
-      
-      <div class="grid grid-cols-3 gap-8">
-        
-        
-        <div class="col-span-1 space-y-6">
-          
-          
-          <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs flex gap-4 items-center">
-            <img v-if="book.cover" :src="book.cover" :alt="book.title" class="w-16 h-24 object-cover rounded-lg flex-shrink-0 shadow-xs border border-gray-100" />
-            <div v-else class="w-16 h-24 bg-[#E5ECF6] rounded-lg flex-shrink-0 flex items-center justify-center text-center p-1 border border-gray-200">
-              <span class="text-[8px] text-gray-400 font-bold uppercase tracking-wide">Sem capa</span>
-            </div>
-            <div class="min-w-0 flex-1">
-              <h2 class="text-lg font-bold text-[#13213C] truncate leading-snug">{{ book.title }}</h2>
-              <p class="text-xs text-gray-400 font-semibold truncate mt-0.5">{{ book.author }}</p>
-              <span class="inline-block bg-[#FFF5CD] text-[#B06E02] text-xs font-bold px-3 py-1 rounded-full mt-2.5">
-                Concluído
-              </span>
-            </div>
+      <div class="space-y-6 lg:col-span-2">
+        <section class="card space-y-4 p-5 md:p-6">
+          <div>
+            <label for="review-text" class="section-title">Sua resenha</label>
+            <p class="mt-1 text-xs font-medium text-fg-muted">Conte o que marcou você, para quem recomenda e o que poderia ser melhor. Evite spoilers.</p>
           </div>
-
-          
-          <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-4">
-            <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Sua avaliação</h3>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1">
-                
-                <svg 
-                  v-for="star in 5" 
-                  :key="star"
-                  @click="reviewRating = star"
-                  class="w-7 h-7 cursor-pointer transition-all duration-200"
-                  viewBox="0 0 24 24"
-                >
-                  <path 
-                    d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
-                    :fill="star <= reviewRating ? '#FCAE1E' : '#FFF9E6'"
-                    :stroke="star <= reviewRating ? '#FCAE1E' : '#D1C2A5'"
-                    stroke-width="1.5"
-                  />
-                </svg>
-              </div>
-              <span class="text-xl font-bold text-[#13213C]">{{ reviewRating }}/5</span>
-            </div>
-          </div>
-
-          
-          <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-4">
-            <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Sua leitura</h3>
-            <div class="grid grid-cols-2 gap-4">
-              <div>
-                <span class="block text-[10px] text-gray-400 font-semibold uppercase">Início</span>
-                <span class="text-xs font-bold text-[#13213C] block mt-1">{{ book.startDate }}</span>
-              </div>
-              <div>
-                <span class="block text-[10px] text-gray-400 font-semibold uppercase">Conclusão</span>
-                <span class="text-xs font-bold text-[#13213C] block mt-1">{{ book.endDate }}</span>
-              </div>
-            </div>
-          </div>
-
-          
-          <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-4">
-            <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Tags</h3>
+          <textarea
+            id="review-text"
+            v-model="comment"
+            :maxlength="COMMENT_MAX"
+            rows="12"
+            placeholder="O que você achou do livro?"
+            class="input min-h-[260px] resize-y leading-relaxed"
+          ></textarea>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span class="text-xs font-semibold text-fg-muted" aria-live="polite">{{ comment.length }}/{{ COMMENT_MAX }} caracteres</span>
             <div class="flex flex-wrap gap-2">
-              <span 
-                v-for="(tag, idx) in tags" 
-                :key="tag"
-                class="text-xs font-bold px-3.5 py-1.5 rounded-full"
-                :class="idx === 0 ? 'bg-[#13213C] text-white' : 'bg-[#E5ECF6] text-[#13213C]'"
-              >
-                {{ tag }}
-              </span>
-              <button 
-                @click="addTag"
-                class="bg-[#E5ECF6] text-[#13213C] text-xs font-bold px-3.5 py-1.5 rounded-full cursor-pointer hover:bg-[#DCE5F4] transition duration-200 select-none outline-hidden"
-              >
-                + Adicionar
+              <button v-if="existingReview" type="button" :disabled="deleting || publishing" class="btn btn-danger-outline btn-sm" @click="remove">
+                {{ deleting ? 'Excluindo...' : 'Excluir' }}
+              </button>
+              <button type="submit" :disabled="publishing || deleting" class="btn btn-accent">
+                {{ publishing ? 'Publicando...' : isEditing ? 'Salvar alterações' : 'Publicar resenha' }}
               </button>
             </div>
           </div>
+        </section>
 
-        </div>
-
-        
-        <div class="col-span-2 space-y-6">
-          
-          
-          <div class="bg-white border border-[#B06E02]/5 p-6 rounded-2xl shadow-xs space-y-4">
+        <section v-if="assistEnabled" class="card space-y-4 p-5 md:p-6" aria-labelledby="assist-title">
+          <div class="flex items-start justify-between gap-3">
             <div>
-              <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest mb-1.5">Sua resenha</h3>
-              <p class="text-xs text-gray-400 font-semibold">Compartilhe sua experiência sobre o livro com a comunidade.</p>
+              <h3 id="assist-title" class="section-title">Ajuda para escrever</h3>
+              <p class="mt-1 text-xs font-medium leading-relaxed text-fg-muted">
+                A IA sugere perguntas ou lapida o seu texto. A opinião e a nota continuam sendo suas.
+              </p>
             </div>
-
-            
-            <div class="border border-[#E5DED1] rounded-2xl p-5 bg-white">
-              <textarea 
-                v-model="reviewText"
-                maxlength="1000"
-                :placeholder="desktopPlaceholder"
-                rows="12"
-                class="w-full h-[320px] bg-transparent text-sm font-semibold text-[#13213C] border-none outline-none focus:outline-none focus:ring-0 resize-none placeholder-gray-400/80 leading-relaxed"
-              ></textarea>
-            </div>
-
-            
-            <div class="flex justify-between items-center pt-1">
-              <span class="text-xs text-gray-400 font-semibold">{{ reviewText.length }}/1000 caracteres</span>
-              <button 
-                @click="publishReview"
-                class="bg-[#FCAE1E] hover:bg-[#E09612] text-white font-bold text-xs py-3.5 px-6 rounded-xl transition duration-200 cursor-pointer select-none"
-              >
-                Publicar resenha
-              </button>
-            </div>
+            <AiBadge />
           </div>
 
-          
-          <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs flex flex-col space-y-3">
-            <div>
-              <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest mb-1.5">Anotações do livro</h3>
-              <p class="text-xs text-gray-400 font-semibold">Você tem 18 anotações neste livro. Adicione-as à sua resenha?</p>
-            </div>
-            <button class="text-xs font-bold text-[#B06E02] hover:underline flex items-center gap-1.5 transition cursor-pointer select-none self-start">
-              &gt; Ver minhas anotações
-            </button>
-          </div>
-
-        </div>
-
-      </div>
-
-    </div>
-
-    
-    
-    
-    <div class="lg:hidden flex flex-col space-y-4">
-      
-      
-      <div class="sticky top-0 z-40 bg-[#FFFDF3] px-6 py-4 border-b border-[#B06E02]/10 -mx-6 -mt-6 md:-mx-8 md:-mt-8 mb-4 flex items-center gap-4 select-none">
-        <button @click="goBack" class="p-1 text-[#13213C] hover:bg-gray-100 rounded-lg transition duration-200 cursor-pointer">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-        </button>
-        <span class="text-xl font-bold text-[#13213C]">Escrever Resenha</span>
-      </div>
-
-      
-      <div class="space-y-4 pb-6">
-        
-        
-        <div class="bg-white border border-[#B06E02]/5 p-4 rounded-2xl shadow-xs flex items-center gap-4">
-          <img v-if="book.cover" :src="book.cover" :alt="book.title" class="w-14 h-20 object-cover rounded-lg flex-shrink-0 shadow-xs border border-gray-50" />
-          <div v-else class="w-14 h-20 bg-[#E5ECF6] rounded-lg flex-shrink-0 flex items-center justify-center text-center p-1 border border-gray-200">
-            <span class="text-[8px] text-gray-400 font-bold uppercase tracking-wide">Sem capa</span>
-          </div>
-          <div class="flex-1 min-w-0 flex justify-between items-center">
-            <div>
-              <h2 class="text-sm font-bold text-[#13213C] truncate leading-snug">{{ book.title }}</h2>
-              <p class="text-[11px] text-gray-400 font-semibold truncate mt-0.5">{{ book.author }}</p>
-            </div>
-            <span class="bg-[#FFF5CD] text-[#B06E02] text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
-              Concluído
-            </span>
-          </div>
-        </div>
-
-        
-        <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-3.5">
-          <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Sua avaliação</h3>
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-1.5">
-              <svg 
-                v-for="star in 5" 
-                :key="star"
-                @click="reviewRating = star"
-                class="w-7 h-7 cursor-pointer transition duration-200 select-none"
-                viewBox="0 0 24 24"
-              >
-                <path 
-                  d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
-                  :fill="star <= reviewRating ? '#FCAE1E' : 'none'"
-                  :stroke="star <= reviewRating ? '#FCAE1E' : '#B4A996'"
-                  stroke-width="1.5"
-                />
-              </svg>
-            </div>
-            <span class="text-lg font-bold text-[#13213C]">{{ reviewRating }}/5</span>
-          </div>
-        </div>
-
-        
-        <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-3.5">
-          <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Sua leitura</h3>
-          <div class="flex items-center justify-between">
-            <div class="flex-1">
-              <span class="block text-[10px] text-gray-400 font-semibold uppercase">Início</span>
-              <span class="text-xs font-bold text-[#13213C] block mt-1">{{ book.startDate }}</span>
-            </div>
-            <div class="w-px h-8 bg-[#FCAE1E] mx-4"></div>
-            <div class="flex-1">
-              <span class="block text-[10px] text-gray-400 font-semibold uppercase">Conclusão</span>
-              <span class="text-xs font-bold text-[#13213C] block mt-1">{{ book.endDate }}</span>
-            </div>
-          </div>
-        </div>
-
-        
-        <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-3.5">
-          <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Tags</h3>
           <div class="flex flex-wrap gap-2">
-            <span 
-              v-for="(tag, idx) in tags" 
-              :key="tag"
-              class="text-[11px] font-bold px-3.5 py-1.5 rounded-full"
-              :class="idx === 0 ? 'bg-[#13213C] text-white' : 'bg-[#E5ECF6] text-[#13213C]'"
+            <button type="button" :disabled="assistLoading !== ''" class="btn btn-secondary btn-sm" @click="requestAssist('questions')">
+              <AppIcon name="chat" class="h-4 w-4" />
+              {{ assistLoading === 'questions' ? 'Pensando...' : 'Perguntas para refletir' }}
+            </button>
+            <button
+              type="button"
+              :disabled="assistLoading !== '' || !canPolish"
+              :title="canPolish ? '' : `Escreva pelo menos ${POLISH_MIN} caracteres para lapidar o texto`"
+              class="btn btn-secondary btn-sm"
+              @click="requestAssist('polish')"
             >
-              {{ tag }}
-            </span>
-            <button 
-              @click="addTag"
-              class="bg-[#E5ECF6] text-[#13213C] text-[11px] font-bold px-3.5 py-1.5 rounded-full cursor-pointer select-none"
-            >
-              + Adicionar
+              <AppIcon name="sparkles" class="h-4 w-4" />
+              {{ assistLoading === 'polish' ? 'Lapidando...' : 'Lapidar meu texto' }}
             </button>
           </div>
-        </div>
+          <p v-if="!canPolish" class="text-[11px] font-medium text-fg-muted">Para lapidar, escreva pelo menos {{ POLISH_MIN }} caracteres do seu próprio texto.</p>
 
-        
-        <div class="bg-white border border-[#B06E02]/5 p-5 rounded-2xl shadow-xs space-y-4">
-          <h3 class="text-xs font-bold text-[#B06E02] uppercase tracking-widest">Sua leitura</h3>
-          
-          
-          <div class="border border-[#FCAE1E] rounded-2xl p-4">
-            <textarea 
-              v-model="reviewText"
-              maxlength="1000"
-              :placeholder="mobilePlaceholder"
-              rows="8"
-              class="w-full h-[220px] bg-transparent text-sm font-semibold text-[#13213C] border-none outline-none focus:outline-none focus:ring-0 resize-none placeholder-gray-400/80 leading-relaxed"
-            ></textarea>
+          <p v-if="assistError" role="alert" class="text-xs font-semibold text-danger">{{ assistError }}</p>
+
+          <div v-if="assist?.mode === 'questions'" class="card-muted space-y-2 p-4">
+            <p class="text-xs font-bold text-gold">Perguntas para guiar a sua resenha</p>
+            <ol class="list-inside list-decimal space-y-1.5 text-sm leading-relaxed text-fg">
+              <li v-for="question in assist.questions" :key="question">{{ question }}</li>
+            </ol>
           </div>
 
-          
-          <button 
-            @click="publishReview"
-            class="w-full bg-[#FCAE1E] hover:bg-[#E09612] text-white font-bold text-xs py-3.5 rounded-xl transition duration-200 cursor-pointer select-none text-center"
-          >
-            Publicar resenha
-          </button>
-        </div>
-
+          <div v-else-if="assist?.mode === 'polish'" class="card-muted space-y-3 p-4">
+            <p class="text-xs font-bold text-gold">Versão lapidada</p>
+            <p class="whitespace-pre-line text-sm leading-relaxed text-fg">{{ assist.polished }}</p>
+            <ul v-if="assist.changes.length" class="list-inside list-disc space-y-1 text-xs text-fg-muted">
+              <li v-for="change in assist.changes" :key="change">{{ change }}</li>
+            </ul>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" class="btn btn-primary btn-sm" @click="applyPolished">Usar esta versão</button>
+              <button type="button" class="btn btn-ghost btn-sm" @click="assist = null">Manter o meu texto</button>
+            </div>
+          </div>
+        </section>
       </div>
-
-    </div>
-
-    </template>
+    </form>
   </div>
 </template>
-
-<style scoped>
-</style>

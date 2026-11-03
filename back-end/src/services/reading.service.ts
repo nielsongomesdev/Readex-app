@@ -1,0 +1,248 @@
+import { prisma } from "../lib/prisma.js";
+import { AppError } from "../lib/errors.js";
+import { getCatalogVolume } from "./catalog.service.js";
+import { authorLastName, authorsMatch, titlesMatch } from "./ai/common.js";
+import {
+  displayAuthorName,
+  downloadGutenbergText,
+  getGutendexBook,
+  gutenbergBookId,
+  gutenbergCoverUrl,
+  gutenbergPageUrl,
+  cleanCategories,
+  isLiterature,
+  listPopularGutendex,
+  paginateText,
+  parseGutenbergId,
+  searchGutendex,
+  textFormatUrl,
+  type GutendexBook,
+} from "./gutenberg.service.js";
+
+export type ReadingKind = "full" | "sample" | "none";
+
+export interface ReadingAvailability {
+  kind: ReadingKind;
+  full?: { provider: "gutenberg"; externalId: string; pageCount: number; title: string };
+  sample?: { googleVolumeId: string | null; identifiers: string[]; webUrl: string };
+  external: { openLibraryUrl?: string; gutenbergUrl?: string; googleBooksUrl?: string };
+}
+
+export interface ReadingTextPayload {
+  bookId: string;
+  title: string;
+  pageCount: number;
+  pages: string[];
+}
+
+export interface LibraryItem {
+  id: string;
+  title: string;
+  author: string;
+  coverUrl: string | null;
+  downloads: number;
+  categories: string[];
+}
+
+export interface LibraryPage {
+  items: LibraryItem[];
+  page: number;
+  hasMore: boolean;
+  language: string;
+}
+
+interface StoredText {
+  bookId: string;
+  externalId: string;
+  title: string;
+  pageCount: number;
+  pages: string[];
+}
+
+const OPEN_LIBRARY_ID = /^OL\d+W$/;
+const LOOKUP_NONE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const LIBRARY_TTL_MS = 24 * 60 * 60 * 1000;
+const SEARCH_LIMIT = 10;
+const NO_TEXT_MESSAGE = "Este livro não tem texto disponível no Readex.";
+
+const libraryCache = new Map<string, { expiresAt: number; value: LibraryPage }>();
+
+function isPublicDomain(book: GutendexBook): boolean {
+  return book.copyright === false;
+}
+
+async function storeText(bookId: string, book: GutendexBook): Promise<StoredText> {
+  const sourceUrl = textFormatUrl(book);
+  if (!sourceUrl) throw new AppError(NO_TEXT_MESSAGE, 404);
+  const pages = paginateText(await downloadGutenbergText(sourceUrl));
+  if (pages.length === 0) throw new AppError(NO_TEXT_MESSAGE, 404);
+
+  const title = book.title.replace(/\s+/g, " ").trim();
+  await prisma.readingText.upsert({
+    where: { bookId },
+    update: { provider: "gutenberg", externalId: String(book.id), title, pageCount: pages.length, pages, sourceUrl },
+    create: { bookId, provider: "gutenberg", externalId: String(book.id), title, pageCount: pages.length, pages, sourceUrl },
+  });
+  return { bookId, externalId: String(book.id), title, pageCount: pages.length, pages };
+}
+
+async function findStoredText(bookId: string): Promise<StoredText | null> {
+  const row = await prisma.readingText.findUnique({ where: { bookId } });
+  if (!row) return null;
+  const pages = Array.isArray(row.pages) ? row.pages.filter((page): page is string => typeof page === "string") : [];
+  return { bookId, externalId: row.externalId, title: row.title, pageCount: row.pageCount, pages };
+}
+
+async function ensureGutenbergText(bookId: string, gutenbergId: number): Promise<StoredText> {
+  const stored = await findStoredText(bookId);
+  if (stored) return stored;
+  const book = await getGutendexBook(gutenbergId);
+  if (!book) throw new AppError("Livro não encontrado no acervo de domínio público.", 404);
+  if (!isPublicDomain(book)) throw new AppError(NO_TEXT_MESSAGE, 404);
+  return storeText(bookId, book);
+}
+
+async function bookIdentity(bookId: string): Promise<{ title: string; author: string } | null> {
+  const book = await prisma.book.findUnique({ where: { id: bookId }, select: { title: true, author: true } });
+  if (book) return book;
+  try {
+    const volume = await getCatalogVolume(bookId);
+    return { title: volume.volumeInfo.title, author: volume.volumeInfo.authors?.[0] ?? "" };
+  } catch {
+    return null;
+  }
+}
+
+function matchesIdentity(book: GutendexBook, title: string, author: string): boolean {
+  if (!isPublicDomain(book) || !titlesMatch(book.title, title)) return false;
+  const candidates = book.authors.map((entry) => displayAuthorName(entry.name));
+  return author ? authorsMatch(author, candidates) : candidates.length === 0;
+}
+
+async function findGutenbergMatch(title: string, author: string): Promise<GutendexBook | null> {
+  const query = [title, authorLastName(author)].filter(Boolean).join(" ");
+  const matches = (await searchGutendex(query, SEARCH_LIMIT)).filter((book) => matchesIdentity(book, title, author));
+  return matches.find((book) => book.languages.includes("pt")) ?? matches[0] ?? null;
+}
+
+async function saveLookup(bookId: string, kind: ReadingKind, externalId?: string) {
+  const data = { kind, provider: externalId ? "gutenberg" : null, externalId: externalId ?? null, checkedAt: new Date() };
+  await prisma.readingLookup.upsert({ where: { bookId }, update: data, create: { bookId, ...data } });
+}
+
+async function freshLookup(bookId: string) {
+  const row = await prisma.readingLookup.findUnique({ where: { bookId } });
+  if (!row) return null;
+  if (row.kind === "full") return row;
+  return Date.now() - row.checkedAt.getTime() < LOOKUP_NONE_TTL_MS ? row : null;
+}
+
+async function resolveStoredText(bookId: string): Promise<StoredText | null> {
+  const cached = await freshLookup(bookId);
+  if (cached) return cached.kind === "full" ? findStoredText(bookId) : null;
+
+  const identity = await bookIdentity(bookId);
+  if (!identity) return null;
+
+  let match: GutendexBook | null;
+  try {
+    match = await findGutenbergMatch(identity.title, identity.author);
+  } catch {
+    return null;
+  }
+
+  if (!match) {
+    await saveLookup(bookId, "none");
+    return null;
+  }
+  const stored = await storeText(bookId, match);
+  await saveLookup(bookId, "full", stored.externalId);
+  return stored;
+}
+
+function externalLinks(bookId: string, externalId?: string): ReadingAvailability["external"] {
+  const links: ReadingAvailability["external"] = {};
+  if (externalId) links.gutenbergUrl = gutenbergPageUrl(Number(externalId));
+  if (OPEN_LIBRARY_ID.test(bookId)) links.openLibraryUrl = `https://openlibrary.org/works/${bookId}`;
+  else if (!parseGutenbergId(bookId)) links.googleBooksUrl = `https://books.google.com/books?id=${encodeURIComponent(bookId)}`;
+  return links;
+}
+
+function fullAvailability(bookId: string, text: StoredText): ReadingAvailability {
+  return {
+    kind: "full",
+    full: { provider: "gutenberg", externalId: text.externalId, pageCount: text.pageCount, title: text.title },
+    external: externalLinks(bookId, text.externalId),
+  };
+}
+
+async function sampleIdentifiers(bookId: string): Promise<string[]> {
+  try {
+    const volume = await getCatalogVolume(bookId);
+    return (volume.volumeInfo.industryIdentifiers ?? [])
+      .filter((item) => item.type.startsWith("ISBN"))
+      .map((item) => `ISBN:${item.identifier}`);
+  } catch {
+    return [];
+  }
+}
+
+async function sampleAvailability(bookId: string): Promise<ReadingAvailability> {
+  const isGoogleVolume = !OPEN_LIBRARY_ID.test(bookId);
+  const identifiers = await sampleIdentifiers(bookId);
+  if (!isGoogleVolume && identifiers.length === 0) return { kind: "none", external: externalLinks(bookId) };
+
+  const firstIsbn = identifiers[0]?.replace("ISBN:", "");
+  const webUrl = isGoogleVolume
+    ? `https://books.google.com/books?id=${encodeURIComponent(bookId)}`
+    : `https://books.google.com/books?vid=ISBN${firstIsbn}`;
+  return {
+    kind: "sample",
+    sample: { googleVolumeId: isGoogleVolume ? bookId : null, identifiers, webUrl },
+    external: externalLinks(bookId),
+  };
+}
+
+export async function getReadingAvailability(bookId: string): Promise<ReadingAvailability> {
+  const gutenbergId = parseGutenbergId(bookId);
+  if (gutenbergId) return fullAvailability(bookId, await ensureGutenbergText(bookId, gutenbergId));
+
+  const text = await resolveStoredText(bookId);
+  if (text) return fullAvailability(bookId, text);
+
+  return sampleAvailability(bookId);
+}
+
+export async function getReadingText(bookId: string): Promise<ReadingTextPayload> {
+  const gutenbergId = parseGutenbergId(bookId);
+  const text = gutenbergId ? await ensureGutenbergText(bookId, gutenbergId) : await findStoredText(bookId);
+  if (!text) throw new AppError(NO_TEXT_MESSAGE, 404);
+  return { bookId, title: text.title, pageCount: text.pageCount, pages: text.pages };
+}
+
+function toLibraryItem(book: GutendexBook): LibraryItem {
+  return {
+    id: gutenbergBookId(book.id),
+    title: book.title.replace(/\s+/g, " ").trim(),
+    author: book.authors[0] ? displayAuthorName(book.authors[0].name) : "Autor desconhecido",
+    coverUrl: gutenbergCoverUrl(book) ?? null,
+    downloads: book.download_count,
+    categories: cleanCategories(book.subjects),
+  };
+}
+
+export async function getPublicDomainLibrary(language: string, page: number, topic?: string): Promise<LibraryPage> {
+  const key = `${language}:${page}:${topic ?? ""}`;
+  const cached = libraryCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const { books, hasMore } = await listPopularGutendex(language, page, topic);
+  const value: LibraryPage = {
+    items: books.filter((book) => isPublicDomain(book) && isLiterature(book)).map(toLibraryItem),
+    page,
+    hasMore,
+    language,
+  };
+  libraryCache.set(key, { expiresAt: Date.now() + LIBRARY_TTL_MS, value });
+  return value;
+}

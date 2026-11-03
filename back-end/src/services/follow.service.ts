@@ -1,4 +1,6 @@
 import { FollowRepository } from "../repositories/follow.repository.js";
+import { AppError } from "../lib/errors.js";
+import { prisma } from "../lib/prisma.js";
 
 export class FollowService {
   private followRepository: FollowRepository;
@@ -9,16 +11,17 @@ export class FollowService {
 
   async follow(followerId: string, followingId: string) {
     if (followerId === followingId) {
-      throw new Error("Você não pode seguir a si mesmo.");
+      throw new AppError("Você não pode seguir a si mesmo.");
     }
 
-    const alreadyExists = await this.followRepository.exists(
-      followerId,
-      followingId
-    );
+    const target = await prisma.user.findUnique({ where: { id: followingId }, select: { id: true } });
+    if (!target) {
+      throw new AppError("Usuário não encontrado.", 404);
+    }
 
+    const alreadyExists = await this.followRepository.exists(followerId, followingId);
     if (alreadyExists) {
-      throw new Error("Você já segue este usuário.");
+      throw new AppError("Você já segue este usuário.", 409);
     }
 
     return this.followRepository.create(followerId, followingId);
@@ -26,9 +29,8 @@ export class FollowService {
 
   async unfollow(followerId: string, followingId: string) {
     const alreadyExists = await this.followRepository.exists(followerId, followingId);
-
     if (!alreadyExists) {
-      throw new Error("Você não segue este usuário.");
+      throw new AppError("Você não segue este usuário.", 404);
     }
 
     await this.followRepository.delete(followerId, followingId);
@@ -42,4 +44,3 @@ export class FollowService {
     return this.followRepository.getFollowing(userId);
   }
 }
-

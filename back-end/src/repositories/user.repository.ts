@@ -1,105 +1,144 @@
-import { prisma } from '../lib/prisma.js'
-import { Prisma } from '@prisma/client'
+import { prisma } from "../lib/prisma.js";
+
+export interface CreateUserData {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface UpdateProfileData {
+  name?: string;
+  handle?: string | null;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  monthlyGoal?: number;
+  favoriteGenres?: string[];
+}
+
+export const publicUserSelect = {
+  id: true,
+  name: true,
+  handle: true,
+  bio: true,
+  avatarUrl: true,
+  createdAt: true,
+} as const;
+
+export const profileUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+  handle: true,
+  bio: true,
+  avatarUrl: true,
+  monthlyGoal: true,
+  favoriteGenres: true,
+  createdAt: true,
+} as const;
 
 export class UserRepository {
-  private static _users: any[] = [];
-  private static _userBooks: any[] = [];
-  private static _reviews: any[] = [];
-
-  async create(data: Prisma.UserCreateInput) {
-    try {
-      const user = await prisma.user.create({ data });
-      return user;
-    } catch (err) {
-      const id = `mock-${Date.now()}`;
-      const item = { id, ...data, createdAt: new Date(), updatedAt: new Date() };
-      UserRepository._users.push(item);
-      return item;
-    }
+  async create(data: CreateUserData) {
+    return prisma.user.create({
+      data: {
+        name: data.name,
+        email: data.email,
+        password: data.password,
+        isVerified: true,
+      },
+    });
   }
 
   async findByEmail(email: string) {
-    try {
-      const user = await prisma.user.findUnique({ where: { email } });
-      return user;
-    } catch (err) {
-      return UserRepository._users.find((u) => u.email === email) ?? null;
-    }
+    return prisma.user.findUnique({ where: { email } });
   }
 
   async findById(id: string) {
-    try {
-      const user = await prisma.user.findUnique({ where: { id } });
-      return user;
-    } catch (err) {
-      return UserRepository._users.find((u) => u.id === id) ?? null;
-    }
+    return prisma.user.findUnique({ where: { id }, select: profileUserSelect });
   }
 
-  async findAll() {
-    try {
-      const users = await prisma.user.findMany();
-      return users;
-    } catch (err) {
-      return UserRepository._users;
-    }
+  async findWithPassword(id: string) {
+    return prisma.user.findUnique({ where: { id }, select: { id: true, password: true } });
+  }
+
+  async findByHandle(handle: string) {
+    return prisma.user.findUnique({ where: { handle }, select: { id: true } });
+  }
+
+  async updateProfile(id: string, data: UpdateProfileData) {
+    return prisma.user.update({ where: { id }, data, select: profileUserSelect });
+  }
+
+  async findAllPublic() {
+    return prisma.user.findMany({ select: publicUserSelect, orderBy: { createdAt: "desc" }, take: 50 });
+  }
+
+  async findPublicById(id: string) {
+    return prisma.user.findUnique({
+      where: { id },
+      select: {
+        ...publicUserSelect,
+        _count: { select: { followers: true, following: true, reviews: true } },
+      },
+    });
   }
 
   async findUserBooksWithBook(userId: string) {
-    try {
-      const items = await prisma.userBook.findMany({
-        where: { userId },
-        include: { book: true },
-      });
-      return items;
-    } catch (err) {
-      return UserRepository._userBooks.filter((ub) => ub.userId === userId).map((it) => ({ ...it, book: null }));
-    }
+    return prisma.userBook.findMany({
+      where: { userId },
+      include: { book: true },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
+  async countReviews(userId: string) {
+    return prisma.review.count({ where: { userId } });
   }
 
   async countReviewsInPeriod(userId: string, start: Date, end: Date) {
-    try {
-      const count = await prisma.review.count({
-        where: {
-          userId,
-          createdAt: { gte: start, lt: end },
-        },
-      });
-      return count;
-    } catch (err) {
-      return UserRepository._reviews.filter((r) => r.userId === userId && new Date(r.createdAt) >= start && new Date(r.createdAt) < end).length;
-    }
+    return prisma.review.count({
+      where: {
+        userId,
+        createdAt: { gte: start, lt: end },
+      },
+    });
   }
 
   async findReviewsInPeriod(userId: string, start: Date, end: Date) {
-    try {
-      const reviews = await prisma.review.findMany({
-        where: { userId, createdAt: { gte: start, lt: end } },
-        select: { id: true, createdAt: true },
-      });
-      return reviews;
-    } catch (err) {
-      return UserRepository._reviews
-        .filter((r) => r.userId === userId && new Date(r.createdAt) >= start && new Date(r.createdAt) < end)
-        .map((r) => ({ id: r.id, createdAt: r.createdAt }));
-    }
+    return prisma.review.findMany({
+      where: { userId, createdAt: { gte: start, lt: end } },
+      select: { id: true, createdAt: true },
+    });
   }
 
   async updateVerification(id: string, isVerified: boolean, verificationCode: string | null) {
-    try {
-      const user = await prisma.user.update({
-        where: { id },
-        data: { isVerified, verificationCode }
-      });
-      return user;
-    } catch (err) {
-      const user = UserRepository._users.find((u) => u.id === id);
-      if (user) {
-        user.isVerified = isVerified;
-        user.verificationCode = verificationCode;
-        user.updatedAt = new Date();
-      }
-      return user;
-    }
+    return prisma.user.update({
+      where: { id },
+      data: { isVerified, verificationCode },
+    });
+  }
+
+  async setPasswordResetToken(id: string, tokenHash: string, expiresAt: Date) {
+    return prisma.user.update({
+      where: { id },
+      data: { passwordResetToken: tokenHash, passwordResetExpiresAt: expiresAt },
+    });
+  }
+
+  async findByPasswordResetToken(tokenHash: string) {
+    return prisma.user.findUnique({ where: { passwordResetToken: tokenHash } });
+  }
+
+  async updatePassword(id: string, hashedPassword: string) {
+    return prisma.user.update({
+      where: { id },
+      data: { password: hashedPassword, passwordResetToken: null, passwordResetExpiresAt: null },
+    });
+  }
+
+  async deleteWithRelations(id: string) {
+    await prisma.$transaction([
+      prisma.aiUsage.updateMany({ where: { userId: id }, data: { userId: null } }),
+      prisma.user.delete({ where: { id } }),
+    ]);
   }
 }

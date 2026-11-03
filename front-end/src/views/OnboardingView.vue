@@ -1,82 +1,64 @@
 <script setup lang="ts">
+import MascotImage from '../components/ui/MascotImage.vue'
+import QuickPreferences from '../components/ui/QuickPreferences.vue'
+import AppIcon, { type IconName } from '../components/ui/AppIcon.vue'
+import mascotLogo from '../assets/images/mascote-3.png'
+import mascotHero from '../assets/images/mascote-5.png'
 
+const highlights: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'book-open', title: 'Sua estante', text: 'Organize o que quer ler, está lendo e já concluiu.' },
+  { icon: 'chart-bar', title: 'Progresso real', text: 'Páginas, metas mensais e evolução ao longo do tempo.' },
+  { icon: 'sparkles', title: 'Readex AI', text: 'Perfil literário, recomendações e um assistente de leitura.' },
+]
 </script>
 
 <template>
-  <div class="min-h-screen w-full bg-[#FEF6D0] font-poppins flex flex-col items-center px-6 py-8 md:relative md:justify-center md:p-12 overflow-x-hidden">
-    
-    
-    <div class="flex flex-col items-center gap-1 select-none mb-3 md:flex-row md:gap-3 md:absolute md:top-8 md:left-12 md:mb-0">
-      <div class="w-28 h-28 mt-2 md:mt-0 md:w-12 md:h-12 rounded-none md:rounded-xl bg-transparent md:bg-white shadow-none md:shadow-[0_4px_12px_rgba(0,0,0,0.05)] flex items-center justify-center p-2">
-        <img 
-          src="../assets/images/mascote-3.png" 
-          alt="Mascote Readex lendo" 
-          class="w-full h-full object-contain mix-blend-multiply"
-        />
-      </div>
-      <span class="text-2xl font-bold text-[#806602] tracking-wide">Readex</span>
+  <div class="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-bg px-6 py-8 text-fg md:justify-center md:p-12">
+    <div class="absolute right-4 top-4 md:right-8 md:top-8">
+      <QuickPreferences placement="bottom" align="right" />
     </div>
 
-    
-    <span class="text-[#806602]/95 text-sm font-medium mb-4 text-center md:hidden">
-      Anotações, metas, progresso e comunidade.
-    </span>
+    <div class="mb-6 flex select-none items-center justify-center gap-3 md:absolute md:left-12 md:top-8 md:mb-0">
+      <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-surface shadow-card">
+        <img :src="mascotLogo" alt="" class="h-8 w-8 object-contain" />
+      </span>
+      <span class="text-2xl font-bold tracking-wide text-primary">Readex</span>
+    </div>
 
-    
-    <div class="w-full max-w-6xl flex flex-col md:flex-row items-center justify-center gap-2 md:gap-16 lg:gap-24 flex-1 md:flex-initial">
-      
-      
-      <div class="w-full md:w-1/2 flex justify-center max-w-[240px] sm:max-w-[280px] md:max-w-[420px]">
-        <img 
-          src="../assets/images/mascote-5.png" 
-          alt="Mascote Readex lendo na estante" 
-          class="w-full h-auto object-contain select-none mix-blend-multiply"
-        />
+    <div class="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center gap-8 md:flex-row md:gap-16 lg:gap-24">
+      <div class="flex w-full max-w-[260px] justify-center sm:max-w-[320px] md:w-1/2 md:max-w-[440px]">
+        <MascotImage :src="mascotHero" alt="Mascote do Readex lendo na estante" size-class="h-auto w-full" greet />
       </div>
 
-      
-      <div class="w-full md:w-1/2 flex flex-col items-center md:items-start text-center md:text-left">
-        
-        <span class="text-[#806602]/95 text-sm font-medium mb-3 md:mb-4 hidden md:block">
-          Anotações, metas, progresso e comunidade.
-        </span>
-
-        
-        <h1 class="text-xl sm:text-3xl md:text-5xl font-bold text-[#806602] mb-2 md:mb-6 leading-tight max-w-xl">
-          Controle suas leituras<br class="md:hidden" /> em um só lugar.
+      <div class="flex w-full flex-col items-center text-center md:w-1/2 md:items-start md:text-left">
+        <p class="section-title mb-3">Leituras, metas, resenhas e IA</p>
+        <h1 class="mb-4 max-w-xl text-3xl font-bold leading-tight text-gold sm:text-4xl md:text-5xl">
+          Controle suas leituras em um só lugar.
         </h1>
-
-        
-        <p class="text-sm text-[#13213C]/70 mb-6 leading-relaxed md:hidden">
-          Junte-se a nós e transforme sua jornada!
-        </p>
-        
-        <p class="text-sm md:text-base text-[#13213C]/70 mb-8 leading-relaxed max-w-md hidden md:block">
-          Junte-se a milhares de leitores e transforme sua jornada literária. Acompanhe metas, descubra novos livros e compartilhe resenhas.
+        <p class="mb-8 max-w-md text-sm leading-relaxed text-fg-muted md:text-base">
+          Acompanhe sua estante, registre o progresso, compartilhe resenhas e receba recomendações feitas para o seu perfil de leitura.
         </p>
 
-        
-        <div class="flex flex-col gap-4 w-full max-w-xs md:max-w-sm">
-          <router-link 
-            to="/cadastro" 
-            class="w-full bg-[#13213C] text-white font-semibold py-3.5 px-6 rounded-[14px] hover:bg-[#13213C]/95 hover:scale-[1.02] active:scale-[0.98] transition duration-200 shadow-sm cursor-pointer text-center"
-          >
-            Criar conta
-          </router-link>
-          <router-link 
-            to="/login" 
-            class="w-full border border-[#13213C] bg-white text-[#13213C] font-semibold py-3.5 px-6 rounded-[14px] hover:bg-gray-50 hover:scale-[1.02] active:scale-[0.98] transition duration-200 shadow-sm cursor-pointer text-center"
-          >
-            Entrar
-          </router-link>
+        <div class="flex w-full max-w-xs flex-col gap-3 sm:max-w-sm sm:flex-row">
+          <RouterLink to="/cadastro" class="btn btn-primary flex-1 py-3.5">Criar conta</RouterLink>
+          <RouterLink to="/login" class="btn btn-secondary flex-1 py-3.5">Entrar</RouterLink>
         </div>
+
+        <ul class="mt-10 grid w-full gap-3 sm:grid-cols-3 md:max-w-xl">
+          <li
+            v-for="(item, index) in highlights"
+            :key="item.title"
+            v-reveal="index"
+            class="card flex flex-col gap-2 p-4 text-left"
+          >
+            <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <AppIcon :name="item.icon" class="h-5 w-5" />
+            </span>
+            <span class="text-sm font-bold text-fg">{{ item.title }}</span>
+            <span class="text-xs leading-relaxed text-fg-muted">{{ item.text }}</span>
+          </li>
+        </ul>
       </div>
-
     </div>
-
   </div>
 </template>
-
-<style scoped>
-
-</style>

@@ -1,40 +1,31 @@
-import type { FastifyRequest, FastifyReply } from 'fastify'
-import { BookService } from '../services/book.service.js'
-import { Prisma } from '@prisma/client'
+import type { FastifyRequest, FastifyReply } from "fastify";
+import { BookService } from "../services/book.service.js";
+import type { UpsertBookData } from "../repositories/book.repository.js";
 
 export class BookController {
-  private bookService: BookService
+  private bookService: BookService;
 
   constructor() {
-    this.bookService = new BookService()
+    this.bookService = new BookService();
   }
 
-  create = async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      const data = request.body as Prisma.BookCreateInput
-      const book = await this.bookService.createBook(data)
-      return reply.status(201).send(book)
-    } catch (error: any) {
-      return reply.status(400).send({ error: 'Erro ao cadastrar o livro' })
-    }
-  }
+  create = async (request: FastifyRequest<{ Body: UpsertBookData }>, reply: FastifyReply) => {
+    const { book, created } = await this.bookService.upsertBook(request.body);
+    return reply.status(created ? 201 : 200).send(book);
+  };
 
-  list = async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      const books = await this.bookService.getAllBooks()
-      return reply.status(200).send(books)
-    } catch (error) {
-      return reply.status(500).send({ error: 'Erro interno do servidor' })
-    }
-  }
+  list = async (_request: FastifyRequest, reply: FastifyReply) => {
+    const books = await this.bookService.getAllBooks();
+    return reply.status(200).send(books);
+  };
 
-  search = async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      const { q } = request.query as { q?: string }
-      const books = await this.bookService.searchBooks(q || '')
-      return reply.status(200).send(books)
-    } catch (error) {
-      return reply.status(500).send({ error: 'Erro interno do servidor' })
-    }
-  }
+  getById = async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+    const book = await this.bookService.getBookById(request.params.id);
+    return reply.status(200).send(book);
+  };
+
+  search = async (request: FastifyRequest<{ Querystring: { q?: string } }>, reply: FastifyReply) => {
+    const books = await this.bookService.searchBooks(request.query.q ?? "");
+    return reply.status(200).send(books);
+  };
 }

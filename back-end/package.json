@@ -2,12 +2,16 @@
   "name": "back-end",
   "type": "module",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "src/server.ts",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "postinstall": "prisma generate",
     "migrate": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "seed": "tsx prisma/seed.ts",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
@@ -16,6 +20,8 @@
   "dependencies": {
     "@fastify/cors": "^10.0.0",
     "@fastify/jwt": "^10.1.0",
+    "@fastify/rate-limit": "^11.2.1",
+    "@google/genai": "^2.32.0",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^2.4.3",
     "dotenv": "^17.4.2",
@@ -27,6 +33,7 @@
     "@types/node": "^25.9.1",
     "prisma": "^6.19.3",
     "tsx": "^4.22.3",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
   }
 }

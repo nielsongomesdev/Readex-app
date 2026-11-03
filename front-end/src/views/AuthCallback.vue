@@ -1,48 +1,41 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getSessionFromUrl } from '../supabase'
-import api from '../services/api'
-import { setToken, loadUser } from '../store/userStore'
+import { getSupabaseSession } from '@/lib/supabase'
+import { api, getApiErrorMessage } from '@/services/api'
+import { setSession } from '@/store/userStore'
+import LoadingState from '@/components/ui/LoadingState.vue'
 
 const router = useRouter()
+const errorMessage = ref('')
 
 onMounted(async () => {
   try {
-    const { data, error } = await getSessionFromUrl()
-    if (error) {
-      console.error('Erro ao obter sessão do Supabase:', error)
-      router.push('/login')
-      return
-    }
-
-    const session = data?.session
+    const session = await getSupabaseSession()
     if (!session) {
-      router.push('/login')
+      router.replace('/login')
       return
     }
 
-    const accessToken = session.access_token
-
-    
-    const res = await api.post('/auth/social', { access_token: accessToken })
-    if (res?.data?.token) {
-      setToken(res.data.token)
-      await loadUser()
-      router.push('/dashboard')
-    } else {
-      console.error('Resposta inesperada do back-end', res)
-      router.push('/login')
-    }
-  } catch (err) {
-    console.error('Erro no callback de autenticação', err)
-    router.push('/login')
+    const res = await api.post('/auth/social', { access_token: session.access_token })
+    setSession(res.data.token, res.data.user)
+    router.replace('/dashboard')
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error, 'Não foi possível concluir o login social.')
   }
 })
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center">
-    <div>Validando login...</div>
+  <div class="flex min-h-dvh items-center justify-center bg-bg px-6 text-fg">
+    <div class="w-full max-w-sm text-center">
+      <LoadingState v-if="!errorMessage" label="Validando login..." />
+      <template v-else>
+        <p role="alert" class="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
+          {{ errorMessage }}
+        </p>
+        <RouterLink to="/login" class="btn btn-ghost mt-4">Voltar ao login</RouterLink>
+      </template>
+    </div>
   </div>
 </template>

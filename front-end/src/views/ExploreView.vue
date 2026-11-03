@@ -1,494 +1,352 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import { googleBooksApi } from '../services/googleBooks'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getApiErrorMessage } from '@/services/api'
+import { booksApi, catalogApi, recordToSummary, volumeToSummary, type BookSummary } from '@/services/books'
+import { readingApi, type OpenLibraryBook } from '@/services/reading'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import BookCover from '@/components/ui/BookCover.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import StarRating from '@/components/ui/StarRating.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import mascotSearch from '@/assets/images/mascote-4.png'
 
-import dunaCover from '../assets/images/duna_cover.png'
-import orwellCover from '../assets/images/1984_cover.png'
-import hobbitCover from '../assets/images/o_hobbit_cover.png'
-import alquimistaCover from '../assets/images/o_alquimista_cover.png'
+const route = useRoute()
+const router = useRouter()
 
-import { getMockBooks } from '../services/mockBooks'
+const RECENT_KEY = 'recent-searches'
+const RECENT_LIMIT = 6
 
-const searchQuery = ref('')
-const selectedCategory = ref('Ficção Científica')
-const books = ref<any[]>([])
+const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const results = ref<BookSummary[]>([])
+const totalItems = ref(0)
 const loading = ref(false)
-const errorOccurred = ref(false)
 const errorMessage = ref('')
 const hasSearched = ref(false)
+const selectedCategory = ref('')
 
-const categories = [
-  'Ficção Científica', 
-  'Fantasia', 
-  'Romance', 
-  'Não-ficção', 
-  'Terror', 
-  'Clássicos'
+const highlights = ref<BookSummary[]>([])
+const loadingHighlights = ref(true)
+
+const categories: { label: string; query: string }[] = [
+  { label: 'Ficção científica', query: 'subject:"science fiction"' },
+  { label: 'Fantasia', query: 'subject:fantasy' },
+  { label: 'Romance', query: 'subject:romance' },
+  { label: 'Não ficção', query: 'subject:nonfiction' },
+  { label: 'Terror', query: 'subject:horror' },
+  { label: 'Clássicos', query: 'subject:classics' },
+  { label: 'Biografia', query: 'subject:biography' },
+  { label: 'Negócios', query: 'subject:business' },
 ]
 
-const loadRecentSearches = () => {
+const loadRecentSearches = (): string[] => {
   try {
-    const saved = localStorage.getItem('recent-searches')
-    return saved ? JSON.parse(saved) : ['Ficção científica', 'Patrick Rothfuss', 'Duna Sequel']
+    const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string').slice(0, RECENT_LIMIT) : []
   } catch {
-    return ['Ficção científica', 'Patrick Rothfuss', 'Duna Sequel']
+    return []
   }
 }
 
 const recentSearches = ref<string[]>(loadRecentSearches())
 
 const saveRecentSearches = () => {
-  localStorage.setItem('recent-searches', JSON.stringify(recentSearches.value))
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recentSearches.value))
+  } catch {
+    return
+  }
 }
 
-const popularBooks = [
-  {
-    id: 'oT9-DwAAQBAJ', 
-    title: 'Duna',
-    author: 'Frank Herbert',
-    rating: 4.8,
-    pages: 688,
-    genre: 'Ficção',
-    cover: dunaCover
-  },
-  {
-    id: '1N8zEAAAQBAJ', 
-    title: '1984',
-    author: 'George Orwell',
-    rating: 4.6,
-    pages: 416,
-    genre: 'Distopia',
-    cover: orwellCover
-  },
-  {
-    id: '0s1u9iT788AC', 
-    title: 'O Hobbit',
-    author: 'J.R.R. Tolkien',
-    rating: 4.9,
-    pages: 1216,
-    genre: 'Fantasia',
-    cover: hobbitCover
-  },
-  {
-    id: 'o3v8AgAAQBAJ', 
-    title: 'O Alquimista',
-    author: 'Paulo Coelho',
-    rating: 4.5,
-    pages: 200,
-    genre: 'Romance',
-    cover: alquimistaCover
-  }
-]
+const rememberSearch = (term: string) => {
+  recentSearches.value = [term, ...recentSearches.value.filter((item) => item !== term)].slice(0, RECENT_LIMIT)
+  saveRecentSearches()
+}
 
-const filteredBooks = computed(() => {
-  return hasSearched.value ? books.value : popularBooks
-})
+const removeSearch = (term: string) => {
+  recentSearches.value = recentSearches.value.filter((item) => item !== term)
+  saveRecentSearches()
+}
 
-const searchBooks = async () => {
-  const query = (searchQuery.value || '').trim()
-  console.log('Iniciando busca do livro:', query)
-  
+let requestId = 0
+
+const runSearch = async (term: string, label = '') => {
+  const query = term.trim()
   if (!query) {
-    books.value = []
+    results.value = []
     hasSearched.value = false
-    errorOccurred.value = false
     errorMessage.value = ''
+    selectedCategory.value = ''
     return
   }
 
+  const currentRequest = ++requestId
   loading.value = true
   hasSearched.value = true
-  errorOccurred.value = false
   errorMessage.value = ''
-  try {
-    const response = await googleBooksApi.searchVolumes(query)
-    const items = response.data.items || []
-    console.log('Resultados obtidos:', items.length)
-    
-    books.value = items.map((item: any) => {
-      const volumeInfo = item.volumeInfo || {}
-      return {
-        id: item.id,
-        title: volumeInfo.title || 'Título desconhecido',
-        author: volumeInfo.authors ? volumeInfo.authors[0] : 'Autor desconhecido',
-        rating: volumeInfo.averageRating || 4.5,
-        pages: volumeInfo.pageCount || 250,
-        genre: volumeInfo.categories ? volumeInfo.categories[0] : 'Geral',
-        cover: volumeInfo.imageLinks?.thumbnail || ''
-      }
-    })
 
-    if (!recentSearches.value.includes(query)) {
-      recentSearches.value.unshift(query)
-      if (recentSearches.value.length > 5) {
-        recentSearches.value.pop()
-      }
-      saveRecentSearches()
-    }
-  } catch (error: any) {
-    console.error('Erro de busca:', error)
-    errorOccurred.value = true
-    const is429 = error.response?.status === 429 || error.message?.includes('429')
-    if (is429) {
-      errorMessage.value = 'Muitas requisições (Limite da API atingido). Carregando resultados simulados offline.'
-    } else {
-      errorMessage.value = 'Erro de rede ou ao conectar com o serviço do Google Books. Carregando resultados simulados offline.'
-    }
-    books.value = getMockBooks(query)
+  try {
+    const res = await catalogApi.search(query, 24)
+    if (currentRequest !== requestId) return
+    results.value = (res.data.items || []).map(volumeToSummary)
+    totalItems.value = res.data.totalItems || results.value.length
+    if (!label) rememberSearch(query)
+  } catch (error) {
+    if (currentRequest !== requestId) return
+    results.value = []
+    errorMessage.value = getApiErrorMessage(error, 'Não foi possível buscar livros agora. Tente novamente em instantes.')
   } finally {
-    loading.value = false
+    if (currentRequest === requestId) loading.value = false
   }
+}
+
+let debounce: number | undefined
+watch(searchQuery, (value) => {
+  selectedCategory.value = ''
+  window.clearTimeout(debounce)
+  debounce = window.setTimeout(() => {
+    runSearch(value)
+    router.replace({ query: value.trim() ? { q: value.trim() } : {} })
+  }, 400)
+})
+
+const submitSearch = () => {
+  window.clearTimeout(debounce)
+  runSearch(searchQuery.value)
 }
 
 const clearSearch = () => {
   searchQuery.value = ''
-  books.value = []
+  results.value = []
   hasSearched.value = false
-  errorOccurred.value = false
   errorMessage.value = ''
+  selectedCategory.value = ''
 }
 
-const removeSearch = (index: number) => {
-  recentSearches.value.splice(index, 1)
-  saveRecentSearches()
+const selectRecent = (term: string) => {
+  searchQuery.value = term
 }
 
-const selectRecentSearch = (search: string) => {
-  searchQuery.value = search
-  searchBooks()
+const selectCategory = (category: { label: string; query: string }) => {
+  window.clearTimeout(debounce)
+  searchQuery.value = ''
+  selectedCategory.value = category.label
+  runSearch(category.query, category.label)
 }
 
-const selectCategory = (cat: string) => {
-  selectedCategory.value = cat
-  searchQuery.value = cat
-  searchBooks()
-}
-
-let searchTimeout: any = null
-watch(searchQuery, (newQuery) => {
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    searchBooks()
-  }, 400) // 400ms debounce
+const resultsTitle = computed(() => {
+  if (selectedCategory.value) return `Livros de ${selectedCategory.value}`
+  if (hasSearched.value) return `Resultados para “${searchQuery.value.trim()}”`
+  return 'Livros no Readex'
 })
 
+const fetchHighlights = async () => {
+  loadingHighlights.value = true
+  try {
+    const res = await booksApi.list()
+    highlights.value = (res.data || []).slice(0, 12).map(recordToSummary)
+  } catch {
+    highlights.value = []
+  } finally {
+    loadingHighlights.value = false
+  }
+}
+
+const visibleBooks = computed(() => (hasSearched.value ? results.value : highlights.value))
+const showSkeleton = computed(() => loading.value || (!hasSearched.value && loadingHighlights.value))
+
+const openLibrary = ref<OpenLibraryBook[]>([])
+const openLibraryPage = ref(1)
+const openLibraryHasMore = ref(false)
+const loadingOpenLibrary = ref(true)
+const openLibraryError = ref('')
+
+const fetchOpenLibrary = async (page = 1) => {
+  loadingOpenLibrary.value = true
+  openLibraryError.value = ''
+  try {
+    const res = await readingApi.library({ language: 'pt', page })
+    openLibrary.value = page === 1 ? res.data.items : [...openLibrary.value, ...res.data.items]
+    openLibraryPage.value = res.data.page
+    openLibraryHasMore.value = res.data.hasMore
+  } catch (error) {
+    openLibraryError.value = getApiErrorMessage(error, 'A biblioteca aberta não carregou agora.')
+  } finally {
+    loadingOpenLibrary.value = false
+  }
+}
+
 onMounted(() => {
-  // Inicializa sem fazer requisições na montagem para evitar bloqueios desnecessários
-  hasSearched.value = false
+  fetchHighlights()
+  fetchOpenLibrary()
+  if (searchQuery.value.trim()) runSearch(searchQuery.value)
+})
+
+onBeforeUnmount(() => {
+  window.clearTimeout(debounce)
 })
 </script>
 
 <template>
-  <div class="select-none font-poppins text-[#13213C] pb-6">
+  <div class="space-y-6">
+    <PageHeader title="Explorar" subtitle="Descubra autores, gêneros e histórias para a próxima leitura." compact />
 
-    
-    
-    
-    <div class="hidden lg:block space-y-8">
-      
-      
-      <div class="bg-[#13213C] text-white py-12 px-8 text-center -mx-8 -mt-8 mb-8 relative">
-        <h1 class="text-3xl font-bold">Explore o universo dos livros</h1>
-        <p class="text-slate-300 text-xs font-semibold mt-2">
-          Descubra novos autores, gêneros e histórias para sua próxima leitura
-        </p>
+    <form class="relative" role="search" @submit.prevent="submitSearch">
+      <label for="explore-search" class="sr-only">Buscar livros, autores ou ISBN</label>
+      <AppIcon name="search" class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-primary" />
+      <input
+        id="explore-search"
+        v-model="searchQuery"
+        type="search"
+        autocomplete="off"
+        placeholder="Buscar por título, autor ou ISBN"
+        class="input rounded-2xl py-4 pl-12 pr-12 text-sm shadow-card"
+      />
+      <button
+        v-if="searchQuery"
+        type="button"
+        class="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-fg-muted transition hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label="Limpar busca"
+        @click="clearSearch"
+      >
+        <AppIcon name="close" class="h-4 w-4" />
+      </button>
+    </form>
 
-        
-        <form @submit.prevent="searchBooks" class="mt-6 max-w-xl mx-auto relative flex items-center w-full">
-          <button type="submit" class="absolute left-4 text-[#FCAE1E] hover:scale-105 transition focus:outline-none cursor-pointer">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </button>
-          <input 
-            v-model="searchQuery"
-            type="text" 
-            placeholder="Buscar livros, autores e etc..." 
-            class="w-full bg-white text-[#13213C] pl-11 pr-10 py-3.5 rounded-full text-sm font-semibold outline-hidden shadow-xs placeholder-gray-400"
-          />
-          <button type="button" v-if="searchQuery" @click="clearSearch" class="absolute right-4 text-gray-400 hover:text-[#13213C]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </form>
-      </div>
-
-      
-      <div class="grid grid-cols-3 gap-8">
-        
-        
-        <div class="col-span-2 space-y-4">
-          <div class="flex justify-between items-center">
-            <h2 class="text-lg font-bold text-[#E09A1C]">Resultados populares</h2>
-            <span class="text-xs font-bold text-[#E09A1C] hover:underline cursor-pointer">Ver tudo →</span>
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-3">
+      <div class="space-y-8 lg:col-span-2">
+      <section v-if="!hasSearched" class="space-y-4" aria-labelledby="open-library-title">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="open-library-title" class="text-base font-bold text-fg">Para ler agora no Readex</h2>
+            <p class="text-xs font-medium text-fg-muted">Clássicos em domínio público com texto completo e gratuito, em português.</p>
           </div>
+          <span class="shrink-0 rounded-full bg-accent px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-fg">Leitura completa</span>
+        </div>
 
+        <div v-if="loadingOpenLibrary && openLibrary.length === 0" class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6" aria-busy="true">
+          <div v-for="n in 6" :key="n" class="space-y-2"><div class="skeleton aspect-[2/3] w-full"></div><div class="skeleton h-3 w-3/4"></div></div>
+        </div>
 
+        <p v-else-if="openLibraryError" role="alert" class="text-xs font-semibold text-danger">{{ openLibraryError }}</p>
 
-          
-          <!-- Loading State Desktop -->
-          <div v-if="loading" class="space-y-4 py-12 flex flex-col items-center justify-center bg-white border border-[#B06E02]/10 rounded-2xl shadow-xs">
-            <svg class="animate-spin h-8 w-8 text-[#E09A1C]" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <span class="text-xs text-gray-400 font-bold uppercase tracking-wider">Buscando livros...</span>
-          </div>
-
-          <div v-else class="space-y-4">
-            <router-link 
-              v-for="book in filteredBooks" 
-              :key="book.id"
-              :to="'/livro/' + book.id"
-              class="bg-white border border-[#B06E02]/10 p-4 rounded-2xl flex gap-4 hover:shadow-xs transition relative min-w-0 flex-1 block group"
+        <template v-else>
+          <div class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+            <RouterLink
+              v-for="(item, index) in openLibrary"
+              :key="item.id"
+              v-reveal="Math.min(index, 8)"
+              :to="`/livro/${item.id}`"
+              class="group flex min-w-0 flex-col rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <img 
-                v-if="book.cover"
-                :src="book.cover" 
-                :alt="book.title"
-                class="w-16 h-24 object-cover rounded-lg flex-shrink-0 shadow-xs border border-gray-100"
-              />
-              <div 
-                v-else
-                class="w-16 h-24 rounded-lg bg-[#E5ECF6] flex-shrink-0 flex flex-col items-center justify-center text-center p-1 shadow-xs border border-gray-200"
-              >
-                <svg class="w-6 h-6 text-[#13213C]/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                </svg>
-                <span class="text-[8px] text-gray-400 font-bold uppercase tracking-wide mt-1.5 line-clamp-2">Sem capa</span>
-              </div>
-              
-              <div class="flex-1 py-1 min-w-0 flex flex-col justify-between pr-20">
-                <div>
-                  <h3 class="text-sm font-bold text-[#13213C] group-hover:text-[#B06E02] transition truncate leading-snug">{{ book.title }}</h3>
-                  <p class="text-xs text-gray-400 font-semibold truncate mt-0.5">{{ book.author }}</p>
-                </div>
-                
-                <div class="flex items-center gap-1.5 text-xs text-gray-400 font-semibold mt-1">
-                  <svg class="w-3.5 h-3.5 text-[#FCAE1E] fill-current" viewBox="0 0 24 24">
-                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
-                  </svg>
-                  <span class="text-[#13213C] font-bold">{{ book.rating }}</span>
-                  <span>•</span>
-                  <span>{{ book.pages }} págs</span>
-                </div>
-              </div>
+              <BookCover :src="item.coverUrl" :title="item.title" size-class="w-full aspect-[2/3] h-auto" rounded="rounded-xl" />
+              <span class="mt-2 line-clamp-2 text-xs font-bold leading-snug text-fg transition group-hover:text-primary">{{ item.title }}</span>
+              <span class="truncate text-[11px] font-semibold text-fg-muted">{{ item.author }}</span>
+            </RouterLink>
+          </div>
+          <div v-if="openLibraryHasMore" class="flex justify-center">
+            <button type="button" :disabled="loadingOpenLibrary" class="btn btn-secondary btn-sm" @click="fetchOpenLibrary(openLibraryPage + 1)">
+              {{ loadingOpenLibrary ? 'Carregando...' : 'Ver mais clássicos' }}
+            </button>
+          </div>
+        </template>
+      </section>
 
-              <svg class="w-4 h-4 text-[#FCAE1E] fill-current absolute top-4 right-4" viewBox="0 0 24 24">
-                <path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z"/>
-              </svg>
+      <section class="space-y-4" aria-live="polite">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="truncate text-base font-bold text-fg">{{ resultsTitle }}</h2>
+          <span v-if="hasSearched && !loading && results.length" class="shrink-0 text-xs font-semibold text-fg-muted">{{ results.length }} {{ results.length === 1 ? 'resultado' : 'resultados' }}</span>
+        </div>
 
-              <span class="bg-[#FFF5CD]/60 text-[#B06E02] text-[10px] font-bold px-3 py-1 rounded-full absolute bottom-4 right-4 uppercase tracking-wider">
-                {{ book.genre }}
-              </span>
-            </router-link>
-
-            <div v-if="filteredBooks.length === 0 && !errorOccurred" class="text-center py-8 text-gray-400 text-sm font-medium">
-              Nenhum livro encontrado para sua busca.
+        <div v-if="showSkeleton" class="space-y-3" aria-busy="true">
+          <div v-for="n in 5" :key="n" class="card flex gap-4 p-4">
+            <div class="skeleton h-24 w-16 shrink-0"></div>
+            <div class="flex-1 space-y-2 py-1">
+              <div class="skeleton h-4 w-2/3"></div>
+              <div class="skeleton h-3 w-1/3"></div>
+              <div class="skeleton h-3 w-1/2"></div>
             </div>
           </div>
         </div>
 
-        
-        <div class="col-span-1 space-y-8">
-          
-          
-          <div class="space-y-4">
-            <h2 class="text-sm font-bold text-[#E09A1C]">Pesquisas recentes</h2>
-            
-            <div class="space-y-2.5">
-              <div 
-                v-for="(search, index) in recentSearches" 
-                :key="search"
-                class="bg-white border border-[#B06E02]/10 py-2.5 px-4 rounded-xl flex items-center justify-between shadow-[0_2px_8px_rgba(176,110,2,0.01)]"
-              >
-                <div 
-                  @click="selectRecentSearch(search)"
-                  class="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
-                >
-                  <svg class="w-4 h-4 text-[#FCAE1E] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                  <span class="text-xs text-gray-400 font-semibold truncate">{{ search }}</span>
-                </div>
-                <button 
-                  @click="removeSearch(index)"
-                  class="text-gray-400 hover:text-red-500 transition cursor-pointer p-0.5"
-                >
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
+        <EmptyState v-else-if="errorMessage" title="A busca falhou." :description="errorMessage" :image="mascotSearch">
+          <button type="button" class="btn btn-primary btn-sm" @click="submitSearch">Tentar novamente</button>
+        </EmptyState>
+
+        <EmptyState
+          v-else-if="visibleBooks.length === 0"
+          :title="hasSearched ? 'Nenhum livro encontrado.' : 'Nenhum livro cadastrado ainda.'"
+          :description="hasSearched ? 'Confira a grafia ou tente buscar pelo autor.' : 'Faça uma busca para começar: os livros abertos no Readex aparecem aqui.'"
+          :image="mascotSearch"
+        />
+
+        <div v-else class="space-y-3">
+          <RouterLink
+            v-for="(book, index) in visibleBooks"
+            :key="book.id"
+            v-reveal="Math.min(index, 8)"
+            :to="`/livro/${book.id}`"
+            class="lift card group flex gap-4 p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <BookCover :src="book.cover" :title="book.title" size-class="w-16 h-24" />
+            <div class="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+              <div class="min-w-0">
+                <h3 class="line-clamp-2 text-sm font-bold leading-snug text-fg transition group-hover:text-primary">{{ book.title }}</h3>
+                <p class="mt-0.5 truncate text-xs font-semibold text-fg-muted">{{ book.author }}</p>
+              </div>
+              <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-fg-muted">
+                <StarRating v-if="book.rating" :model-value="book.rating" readonly size="xs" show-value />
+                <span v-if="book.publishedYear">{{ book.publishedYear }}</span>
+                <span v-if="book.pageCount">{{ book.pageCount }} págs</span>
+                <span v-if="book.categories[0]" class="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">{{ book.categories[0] }}</span>
               </div>
             </div>
-          </div>
+            <AppIcon name="chevron-right" class="hidden self-center text-fg-subtle sm:block" />
+          </RouterLink>
+        </div>
+      </section>
+      </div>
 
-          
-          <div class="space-y-4">
-            <h2 class="text-sm font-bold text-[#E09A1C]">Explorar por gênero</h2>
-            
-            <div class="flex flex-wrap gap-2.5">
-              <button 
-                v-for="cat in categories" 
-                :key="cat"
-                @click="selectCategory(cat)"
-                class="text-xs font-bold px-4 py-2.5 rounded-full transition cursor-pointer"
-                :class="selectedCategory === cat ? 'bg-[#13213C] text-white' : 'bg-[#E5ECF6] text-[#13213C] hover:bg-[#E5ECF6]/85'"
-              >
-                {{ cat }}
+      <aside class="space-y-8">
+        <section class="space-y-3" aria-labelledby="genres-title">
+          <h2 id="genres-title" class="section-title">Explorar por gênero</h2>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="category in categories"
+              :key="category.label"
+              type="button"
+              class="chip"
+              :class="selectedCategory === category.label ? 'chip-active' : ''"
+              :aria-pressed="selectedCategory === category.label"
+              @click="selectCategory(category)"
+            >
+              {{ category.label }}
+            </button>
+          </div>
+        </section>
+
+        <section v-if="recentSearches.length" class="space-y-3" aria-labelledby="recent-title">
+          <h2 id="recent-title" class="section-title">Pesquisas recentes</h2>
+          <ul class="space-y-2">
+            <li v-for="term in recentSearches" :key="term" class="card flex items-center justify-between gap-2 px-3 py-2">
+              <button type="button" class="flex min-w-0 flex-1 items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" @click="selectRecent(term)">
+                <AppIcon name="clock" class="h-4 w-4 shrink-0 text-primary" />
+                <span class="truncate text-xs font-semibold text-fg">{{ term }}</span>
               </button>
-            </div>
-          </div>
+              <button type="button" class="rounded-md p-1 text-fg-muted transition hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-label="`Remover ${term} das pesquisas recentes`" @click="removeSearch(term)">
+                <AppIcon name="close" class="h-3.5 w-3.5" />
+              </button>
+            </li>
+          </ul>
+        </section>
 
-        </div>
-      </div>
+        <section class="card-muted space-y-2 p-4">
+          <p class="text-xs font-bold text-gold">Dica</p>
+          <p class="text-xs leading-relaxed text-fg-muted">
+            Use <span class="font-semibold text-fg">inauthor:</span> para buscar por autor, como <span class="font-semibold text-fg">inauthor:Clarice Lispector</span>.
+          </p>
+        </section>
+      </aside>
     </div>
-
-    
-    
-    
-    
-    
-    
-    <div class="lg:hidden flex flex-col space-y-6">
-      
-      
-      <div class="sticky top-0 z-40 bg-[#13213C] px-6 py-3.5 border-b border-[#B06E02]/10 -mx-6 -mt-6 md:-mx-8 md:-mt-8 mb-4 flex items-center justify-between select-none shadow-xs">
-        <form @submit.prevent="searchBooks" class="w-full relative flex items-center">
-          <button type="submit" class="absolute left-3.5 text-gray-400 focus:outline-none cursor-pointer">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </button>
-          <input 
-            v-model="searchQuery"
-            type="text" 
-            placeholder="Buscar livros, autores, ISBN..." 
-            class="w-full bg-white text-[#13213C] pl-10 pr-9 py-2 rounded-full text-xs font-semibold outline-hidden placeholder-gray-400"
-          />
-          <button type="button" v-if="searchQuery" @click="clearSearch" class="absolute right-3.5 text-gray-400 hover:text-[#13213C]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </form>
-      </div>
-
-      
-      <div class="space-y-3">
-        <h2 class="text-sm font-bold text-[#E09A1C]">Pesquisas recentes</h2>
-        
-        <div class="space-y-2.5">
-          <div 
-            v-for="search in recentSearches" 
-            :key="search + '-mobile'"
-            @click="selectRecentSearch(search)"
-            class="bg-white border border-[#B06E02]/10 py-2.5 px-4 rounded-xl flex items-center shadow-xs cursor-pointer hover:bg-gray-50/50 transition animate-fade-in"
-          >
-            <svg class="w-4 h-4 text-[#FCAE1E] mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-            <span class="text-xs text-gray-400 font-semibold truncate">{{ search }}</span>
-          </div>
-        </div>
-      </div>
-
-      
-      <div class="space-y-3">
-        <h2 class="text-sm font-bold text-[#E09A1C]">Explorar por gênero</h2>
-        
-        <div class="flex flex-wrap gap-2">
-          <button 
-            v-for="cat in categories" 
-            :key="cat + '-mobile'"
-            @click="selectCategory(cat)"
-            class="text-xs font-bold px-4 py-2.5 rounded-full transition cursor-pointer"
-            :class="selectedCategory === cat ? 'bg-[#13213C] text-white' : 'bg-[#E5ECF6] text-[#13213C]'"
-          >
-            {{ cat }}
-          </button>
-        </div>
-      </div>
-
-      
-      <div class="space-y-3">
-        <h2 class="text-sm font-bold text-[#E09A1C]">Resultados populares</h2>
-        
-
-        
-        <!-- Loading State Mobile -->
-        <div v-if="loading" class="space-y-4 py-8 flex flex-col items-center justify-center bg-white border border-[#B06E02]/10 rounded-2xl shadow-xs">
-          <svg class="animate-spin h-6 w-6 text-[#E09A1C]" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Buscando livros...</span>
-        </div>
-
-        <div v-else class="space-y-4 pb-6">
-          <router-link 
-            v-for="book in filteredBooks" 
-            :key="book.id + '-mobile'"
-            :to="'/livro/' + book.id"
-            class="bg-white border border-[#B06E02]/10 p-4 rounded-2xl flex gap-4 shadow-xs relative block"
-          >
-            <img 
-              v-if="book.cover"
-              :src="book.cover" 
-              :alt="book.title"
-              class="w-14 h-20 object-cover rounded-lg flex-shrink-0 shadow-xs border border-gray-50"
-            />
-            <div 
-              v-else
-              class="w-14 h-20 rounded-lg bg-[#E5ECF6] flex-shrink-0 flex flex-col items-center justify-center text-center p-1 shadow-xs border border-gray-200"
-            >
-              <svg class="w-5 h-5 text-[#13213C]/40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-              </svg>
-              <span class="text-[7px] text-gray-400 font-bold uppercase tracking-wide mt-1 line-clamp-2">Sem capa</span>
-            </div>
-            
-            <div class="flex-1 py-0.5 min-w-0 flex flex-col justify-between pr-14">
-              <div>
-                <h3 class="text-xs font-bold text-[#13213C] truncate leading-snug">{{ book.title }}</h3>
-                <p class="text-[10px] text-gray-400 font-semibold truncate mt-0.5">{{ book.author }}</p>
-              </div>
-              
-              <div class="flex items-center gap-1 mt-1 text-[10px] text-gray-400 font-semibold">
-                <div class="flex items-center">
-                  <svg 
-                    v-for="star in 5" 
-                    :key="star" 
-                    class="w-3 h-3" 
-                    :class="star <= Math.floor(book.rating) ? 'text-[#FCAE1E] fill-current' : 'text-gray-200'" 
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
-                  </svg>
-                </div>
-                <span class="text-[#13213C] font-bold ml-1">{{ book.rating }}</span>
-              </div>
-            </div>
-
-            <svg class="w-4 h-4 text-[#FCAE1E] fill-current absolute top-4 right-4" viewBox="0 0 24 24">
-              <path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z"/>
-            </svg>
-
-            <span class="bg-[#FFF5CD]/60 text-[#B06E02] text-[9px] font-bold px-2.5 py-0.5 rounded-full absolute bottom-4 right-4 uppercase tracking-wider">
-              {{ book.genre }}
-            </span>
-          </router-link>
-
-          <div v-if="filteredBooks.length === 0 && !errorOccurred" class="text-center py-8 text-gray-400 text-sm font-medium">
-            Nenhum livro encontrado para sua busca.
-          </div>
-        </div>
-      </div>
-    </div>
-
   </div>
 </template>
-
-<style scoped>
-</style>

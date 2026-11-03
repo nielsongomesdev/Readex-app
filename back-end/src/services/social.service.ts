@@ -1,6 +1,13 @@
-import { UserRepository } from "../repositories/user.repository.js";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
+import crypto from "node:crypto";
+import { UserRepository } from "../repositories/user.repository.js";
+import { AppError } from "../lib/errors.js";
+import { env } from "../lib/env.js";
+
+interface SupabaseUserResponse {
+  email?: string;
+  user_metadata?: { full_name?: string; name?: string };
+}
 
 export class SocialService {
   private userRepository: UserRepository;
@@ -10,40 +17,35 @@ export class SocialService {
   }
 
   async handleSupabaseAccessToken(accessToken: string) {
-    if (!process.env.SUPABASE_URL) throw new Error("SUPABASE_URL não configurado");
+    if (!env.supabaseUrl || !env.supabaseAnonKey) {
+      throw new AppError("Login social não está configurado neste servidor.", 503);
+    }
 
-    const res = await fetch(`${process.env.SUPABASE_URL}/auth/v1/user`, {
+    const response = await fetch(`${env.supabaseUrl}/auth/v1/user`, {
       headers: {
-        apikey: process.env.SUPABASE_ANON_KEY || "",
+        apikey: env.supabaseAnonKey,
         Authorization: `Bearer ${accessToken}`,
         Accept: "application/json",
       },
     });
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Falha ao verificar token no Supabase: ${res.status} ${text}`);
+    if (!response.ok) {
+      throw new AppError("Não foi possível validar o login social. Tente novamente.", 401);
     }
 
-    const data = await res.json();
-    const email = data.email as string | undefined;
-    const name = (data.user_metadata && (data.user_metadata.full_name || data.user_metadata.name)) || data.email || "Usuário";
+    const data = (await response.json()) as SupabaseUserResponse;
+    const email = data.email?.trim().toLowerCase();
+    const name = data.user_metadata?.full_name || data.user_metadata?.name || email || "Leitor";
 
-    if (!email) throw new Error("E-mail não disponível no provedor de autenticação");
-
-    let user = await this.userRepository.findByEmail(email);
-
-    if (!user) {
-      
-      const randomPassword = crypto.randomBytes(16).toString("hex");
-      const hashed = await bcrypt.hash(randomPassword, 10);
-      user = await this.userRepository.create({
-        name,
-        email,
-        password: hashed,
-      } as any);
+    if (!email) {
+      throw new AppError("O provedor de login não retornou um e-mail.", 401);
     }
 
-    return user;
+    const existing = await this.userRepository.findByEmail(email);
+    if (existing) return existing;
+
+    const randomPassword = crypto.randomBytes(32).toString("hex");
+    const hashed = await bcrypt.hash(randomPassword, 10);
+    return this.userRepository.create({ name, email, password: hashed });
   }
 }

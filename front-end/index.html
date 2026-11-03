@@ -1,12 +1,33 @@
 <!DOCTYPE html>
-<html lang="">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8">
-    <link rel="icon" href="/favicon.ico">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+      (function () {
+        try {
+          var prefs = JSON.parse(localStorage.getItem('readex-prefs') || '{}')
+          var theme = prefs.theme || 'system'
+          var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          var root = document.documentElement
+          if (dark) root.classList.add('dark')
+          var sizes = { small: '15px', medium: '16px', large: '17.5px' }
+          if (prefs.fontScale && sizes[prefs.fontScale]) root.style.fontSize = sizes[prefs.fontScale]
+        } catch (error) {}
+      })()
+    </script>
+    <link rel="icon" href="/favicon.ico" sizes="48x48">
+    <link rel="icon" href="/pwa-64x64.png" type="image/png" sizes="64x64">
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Readex">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta name="description" content="Readex: acompanhe suas leituras, metas, progresso e resenhas em um só lugar, com recomendações inteligentes.">
+    <meta name="theme-color" content="#FAF7F0">
+    <meta name="color-scheme" content="light dark">
     <title>Readex - Controle suas leituras</title>
   </head>
   <body>

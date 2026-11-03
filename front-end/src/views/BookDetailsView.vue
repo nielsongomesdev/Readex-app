@@ -1,696 +1,550 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { api } from '../services/api'
-import { googleBooksApi } from '../services/googleBooks'
-import { getMockBookDetails } from '../services/mockBooks'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { getApiErrorMessage } from '@/services/api'
+import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
+import { shelfApi, computeProgress, type ShelfItem, type ShelfStatus, SHELF_STATUSES } from '@/services/shelf'
+import { reviewsApi, type Review } from '@/services/reviews'
+import { aiApi, useAiStatus, type BookInsight } from '@/services/ai'
+import { readingApi, READING_LABELS, type ReadingAvailability } from '@/services/reading'
+import { userId } from '@/store/userStore'
+import { useToast } from '@/composables/useToast'
+import { useConfirm } from '@/composables/useConfirm'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import BookCover from '@/components/ui/BookCover.vue'
+import ProgressBar from '@/components/ui/ProgressBar.vue'
+import StarRating from '@/components/ui/StarRating.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import UserAvatar from '@/components/ui/UserAvatar.vue'
+import AiBadge from '@/components/ui/AiBadge.vue'
+import MascotImage from '@/components/ui/MascotImage.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import mascotReading from '@/assets/images/mascote-3.png'
+import mascotAlert from '@/assets/images/mascote-4.png'
 
-import mascotReading from '../assets/images/mascote-3.png'
-
-const router = useRouter()
 const route = useRoute()
-const activeTabMobile = ref('detalhes') 
+const toast = useToast()
+const { confirm: confirmDialog } = useConfirm()
+const { status: aiStatus } = useAiStatus()
+
+const bookId = computed(() => String(route.params.id ?? ''))
+
+const book = ref<BookSummary | null>(null)
 const loading = ref(true)
-const shelfStatus = ref('')
+const errorMessage = ref('')
+const registered = ref(false)
+
+const shelfItem = ref<ShelfItem | null>(null)
 const pagesRead = ref(0)
 const savingShelf = ref(false)
-const errorOccurred = ref(false)
-const errorMessage = ref('')
 
-const book = ref({
-  title: '',
-  author: '',
-  cover: '',
-  rating: 4.5,
-  reviewsCount: '0',
-  tags: [] as string[],
-  editora: '',
-  ano: 2026,
-  paginas: 0,
-  genero: '',
-  progress: 0,
-  pagesRead: 0,
-  synopsis: ''
+const reviews = ref<Review[]>([])
+const loadingReviews = ref(true)
+
+const insight = ref<BookInsight | null>(null)
+const loadingInsight = ref(false)
+const insightError = ref('')
+
+const availability = ref<ReadingAvailability | null>(null)
+const checkingAvailability = ref(false)
+
+const synopsisExpanded = ref(false)
+
+const readingKind = computed(() => availability.value?.kind ?? 'none')
+const readingLabels = computed(() => READING_LABELS[readingKind.value])
+
+const shelfStatus = computed<ShelfStatus | ''>(() => shelfItem.value?.status ?? '')
+const pageCount = computed(() => book.value?.pageCount ?? null)
+const progress = computed(() => computeProgress(pagesRead.value, pageCount.value, shelfStatus.value || undefined))
+const pagesLeft = computed(() => (pageCount.value ? Math.max(0, pageCount.value - pagesRead.value) : null))
+
+const communityAverage = computed(() => {
+  if (!reviews.value.length) return null
+  const sum = reviews.value.reduce((total, review) => total + review.rating, 0)
+  return Math.round((sum / reviews.value.length) * 10) / 10
 })
 
-const bookReviews = ref<any[]>([])
+const myReview = computed(() => reviews.value.find((review) => review.userId === userId.value) ?? null)
 
-const fetchBookDetails = async () => {
-  const id = route.params.id
-  if (!id) return
+const synopsisIsLong = computed(() => (book.value?.description.length ?? 0) > 600)
+const synopsisText = computed(() => {
+  const text = book.value?.description ?? ''
+  if (!synopsisIsLong.value || synopsisExpanded.value) return text
+  return `${text.slice(0, 600).trimEnd()}…`
+})
 
+const insightsEnabled = computed(() => Boolean(aiStatus.value?.enabled && aiStatus.value.features.includes('insights')))
+
+const meta = computed(() => {
+  if (!book.value) return []
+  const items: { label: string; value: string }[] = []
+  if (book.value.publishedYear) items.push({ label: 'Ano', value: String(book.value.publishedYear) })
+  if (book.value.pageCount) items.push({ label: 'Páginas', value: String(book.value.pageCount) })
+  if (book.value.publisher) items.push({ label: 'Editora', value: book.value.publisher })
+  if (book.value.categories[0]) items.push({ label: 'Gênero', value: book.value.categories[0] })
+  return items
+})
+
+const formatDate = (value: string) => new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+
+const ensureRegistered = async () => {
+  if (registered.value || !book.value) return
+  const res = await booksApi.register(summaryToPayload(book.value))
+  registered.value = true
+  const saved = res.data
+  if (saved && book.value) {
+    book.value = {
+      ...book.value,
+      cover: book.value.cover || saved.coverUrl || '',
+      pageCount: book.value.pageCount ?? saved.pageCount ?? null,
+    }
+  }
+}
+
+const fetchBook = async () => {
   loading.value = true
-  errorOccurred.value = false
   errorMessage.value = ''
   try {
-    const response = await googleBooksApi.getVolume(id as string)
-    const volumeInfo = response.data.volumeInfo || {}
-    
-    let publishedYear = 2026
-    if (volumeInfo.publishedDate) {
-      const parts = volumeInfo.publishedDate.split('-')
-      if (parts[0]) {
-        publishedYear = parseInt(parts[0]) || 2026
-      }
-    }
-
-    book.value = {
-      title: volumeInfo.title || 'Título desconhecido',
-      author: volumeInfo.authors ? volumeInfo.authors[0] : 'Autor desconhecido',
-      cover: volumeInfo.imageLinks?.thumbnail || '',
-      rating: volumeInfo.averageRating || 4.5,
-      reviewsCount: volumeInfo.ratingsCount ? volumeInfo.ratingsCount.toLocaleString() : '1.2k',
-      tags: volumeInfo.categories || ['Livros'],
-      editora: volumeInfo.publisher || 'Editora desconhecida',
-      ano: publishedYear,
-      paginas: volumeInfo.pageCount || 250,
-      genero: volumeInfo.categories ? volumeInfo.categories[0] : 'Geral',
-      progress: 0,
-      pagesRead: 0,
-      synopsis: volumeInfo.description ? volumeInfo.description.replace(/<[^>]*>/g, '') : 'Sinopse não disponível.'
-    }
-  } catch (error: any) {
-    console.error('Erro ao buscar detalhes do livro:', error)
-    errorOccurred.value = true
-    const is429 = error.response?.status === 429 || error.message?.includes('429')
-    if (is429) {
-      errorMessage.value = 'Muitas requisições (Limite da API atingido). Exibindo detalhes simulados offline.'
-    } else {
-      errorMessage.value = 'Erro de rede ao carregar detalhes. Exibindo detalhes simulados offline.'
-    }
-    
-    const mock = getMockBookDetails(id as string)
-    book.value = {
-      title: mock.title,
-      author: mock.author,
-      cover: mock.cover,
-      rating: mock.rating,
-      reviewsCount: mock.reviewsCount,
-      tags: mock.tags,
-      editora: mock.editora,
-      ano: mock.ano,
-      paginas: mock.pages,
-      genero: mock.genre,
-      progress: 0,
-      pagesRead: 0,
-      synopsis: mock.synopsis
-    }
+    const res = await catalogApi.getVolume(bookId.value)
+    book.value = volumeToSummary(res.data)
+  } catch (error) {
+    book.value = null
+    errorMessage.value = getApiErrorMessage(error, 'Não foi possível carregar este livro agora. Tente novamente em instantes.')
   } finally {
     loading.value = false
   }
 }
 
-const fetchShelfStatus = async () => {
+const fetchShelf = async () => {
   try {
-    const res = await api.get('/shelf')
-    const shelfItems = res.data || []
-    const item = shelfItems.find((ub: any) => ub.bookId === route.params.id)
-    if (item) {
-      shelfStatus.value = item.status
-      pagesRead.value = item.pagesRead || 0
-      book.value.progress = book.value.paginas > 0 ? Math.round((pagesRead.value / book.value.paginas) * 100) : 0
-      book.value.pagesRead = pagesRead.value
+    const res = await shelfApi.list()
+    const item = (res.data || []).find((entry) => entry.bookId === bookId.value) ?? null
+    shelfItem.value = item
+    pagesRead.value = item?.pagesRead ?? 0
+    if (item && book.value && !book.value.pageCount && item.book?.pageCount) {
+      book.value = { ...book.value, pageCount: item.book.pageCount }
     }
-  } catch (err) {
-    console.error('Erro ao buscar status na estante:', err)
+    if (item) await ensureRegistered().catch(() => undefined)
+  } catch {
+    shelfItem.value = null
   }
 }
 
-const updateShelfStatus = async (status: string) => {
+const fetchReviews = async () => {
+  loadingReviews.value = true
+  try {
+    const res = await reviewsApi.list({ bookId: bookId.value, limit: 50 })
+    reviews.value = res.data || []
+  } catch {
+    reviews.value = []
+  } finally {
+    loadingReviews.value = false
+  }
+}
+
+const loadAvailability = async () => {
+  checkingAvailability.value = true
+  try {
+    const res = await readingApi.availability(bookId.value)
+    availability.value = res.data
+    if (res.data.kind === 'full' && book.value && !book.value.pageCount) {
+      book.value = { ...book.value, pageCount: res.data.full?.pageCount ?? null }
+    }
+  } catch {
+    availability.value = { kind: 'none', external: {} }
+  } finally {
+    checkingAvailability.value = false
+  }
+}
+
+const loadCachedInsight = async () => {
+  if (!insightsEnabled.value || !shelfItem.value) return
+  try {
+    const res = await aiApi.getBookInsight(bookId.value)
+    if (res.data?.cached) insight.value = res.data
+  } catch {
+    insight.value = null
+  }
+}
+
+const fetchInsight = async (refresh = false) => {
+  loadingInsight.value = true
+  insightError.value = ''
+  try {
+    await ensureRegistered()
+    const res = await aiApi.getBookInsight(bookId.value, refresh)
+    insight.value = res.data
+  } catch (error) {
+    insightError.value = getApiErrorMessage(error, 'Não foi possível gerar os insights agora.')
+  } finally {
+    loadingInsight.value = false
+  }
+}
+
+const updateShelf = async (status: ShelfStatus) => {
+  if (!book.value || savingShelf.value) return
   savingShelf.value = true
   try {
-    // Ensure book exists in the backend DB first
-    try {
-      await api.post('/books', {
-        id: route.params.id,
-        title: book.value.title,
-        author: book.value.author,
-        description: book.value.synopsis,
-        coverUrl: book.value.cover
-      })
-    } catch (err) {
-      console.log('Book may already exist', err)
-    }
-
-    await api.post('/shelf', {
-      bookId: route.params.id,
-      status: status,
-      pagesRead: status === 'Lido' ? book.value.paginas : (status === 'Quero Ler' ? 0 : pagesRead.value)
-    })
-
-    shelfStatus.value = status
-    if (status === 'Lido') {
-      pagesRead.value = book.value.paginas
-    } else if (status === 'Quero Ler') {
-      pagesRead.value = 0
-    }
-    book.value.pagesRead = pagesRead.value
-    book.value.progress = book.value.paginas > 0 ? Math.round((pagesRead.value / book.value.paginas) * 100) : 0
-    
-    alert(`Livro adicionado/atualizado na estante como: ${status}`)
-  } catch (err) {
-    console.error('Erro ao atualizar estante:', err)
-    alert('Erro ao atualizar estante.')
+    await ensureRegistered()
+    let nextPages = pagesRead.value
+    if (status === 'Lido') nextPages = pageCount.value ?? pagesRead.value
+    if (status === 'Quero Ler') nextPages = 0
+    const res = await shelfApi.save({ bookId: bookId.value, status, pagesRead: nextPages })
+    shelfItem.value = { ...res.data, book: shelfItem.value?.book ?? res.data.book }
+    pagesRead.value = nextPages
+    toast.success(`Estante atualizada: ${status}.`)
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Erro ao atualizar a estante.'))
   } finally {
     savingShelf.value = false
   }
 }
 
-const updateReadingProgress = async () => {
-  if (pagesRead.value > book.value.paginas) {
-    alert(`O número de páginas lidas não pode exceder o total de páginas (${book.value.paginas})`)
+const removeFromShelf = async () => {
+  if (!shelfItem.value) return
+  const confirmed = await confirmDialog({
+    title: 'Remover da estante?',
+    message: 'O progresso de leitura deste livro será apagado. Suas resenhas continuam publicadas.',
+    confirmLabel: 'Remover',
+    cancelLabel: 'Manter',
+    tone: 'danger',
+    image: mascotAlert,
+  })
+  if (!confirmed) return
+  savingShelf.value = true
+  try {
+    await shelfApi.remove(bookId.value)
+    shelfItem.value = null
+    pagesRead.value = 0
+    toast.info('Livro removido da estante.')
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Não foi possível remover o livro.'))
+  } finally {
+    savingShelf.value = false
+  }
+}
+
+const saveProgress = async () => {
+  if (!book.value) return
+  if (pageCount.value && pagesRead.value > pageCount.value) {
+    toast.error(`O número de páginas lidas não pode passar de ${pageCount.value}.`)
     return
   }
+  if (pagesRead.value < 0) pagesRead.value = 0
   savingShelf.value = true
   try {
-    try {
-      await api.post('/books', {
-        id: route.params.id,
-        title: book.value.title,
-        author: book.value.author,
-        description: book.value.synopsis,
-        coverUrl: book.value.cover
-      })
-    } catch (err) {
-      // Swallowed
-    }
-
-    const newStatus = pagesRead.value === book.value.paginas ? 'Lido' : 'Lendo'
-
-    await api.post('/shelf', {
-      bookId: route.params.id,
-      status: newStatus,
-      pagesRead: pagesRead.value
-    })
-
-    shelfStatus.value = newStatus
-    book.value.pagesRead = pagesRead.value
-    book.value.progress = book.value.paginas > 0 ? Math.round((pagesRead.value / book.value.paginas) * 100) : 0
-    
-    alert('Progresso de leitura atualizado com sucesso!')
-  } catch (err) {
-    console.error('Erro ao atualizar progresso:', err)
-    alert('Erro ao atualizar progresso de leitura.')
+    await ensureRegistered()
+    const finished = Boolean(pageCount.value && pagesRead.value >= pageCount.value)
+    const status: ShelfStatus = finished ? 'Lido' : 'Lendo'
+    const res = await shelfApi.save({ bookId: bookId.value, status, pagesRead: pagesRead.value })
+    shelfItem.value = { ...res.data, book: shelfItem.value?.book ?? res.data.book }
+    toast.success(finished ? 'Leitura concluída! Livro movido para “Lidos”.' : 'Progresso de leitura atualizado.')
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Erro ao salvar o progresso.'))
   } finally {
     savingShelf.value = false
   }
 }
 
-const fetchBookReviews = async () => {
-  try {
-    const res = await api.get('/reviews')
-    const allReviews = res.data || []
-    const id = route.params.id as string
-    
-    const filtered = allReviews.filter((r: any) => r.bookId === id)
-    bookReviews.value = filtered.map((r: any) => {
-      const dateStr = new Date(r.createdAt).toLocaleDateString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric'
-      })
-      return {
-        name: r.user?.name || 'Leitor anônimo',
-        date: dateStr,
-        rating: r.rating,
-        text: r.comment || 'Sem comentários.'
-      }
-    })
-    
-    book.value.reviewsCount = String(bookReviews.value.length)
-  } catch (err) {
-    console.error('Erro ao carregar resenhas do livro:', err)
-  }
+const load = async () => {
+  insight.value = null
+  availability.value = null
+  await fetchBook()
+  if (!book.value) return
+  loadAvailability()
+  await Promise.all([fetchShelf(), fetchReviews()])
+  await loadCachedInsight()
 }
 
-onMounted(async () => {
-  await fetchBookDetails()
-  await fetchShelfStatus()
-  await fetchBookReviews()
-})
-
-const goBack = () => {
-  router.push('/estante')
-}
+onMounted(load)
+watch(bookId, load)
 </script>
 
 <template>
-  <div class="space-y-6 select-none font-poppins text-[#13213C]">
-    
-    <!-- Loading State -->
-    <div v-if="loading" class="min-h-[60vh] flex flex-col items-center justify-center space-y-4">
-      <svg class="animate-spin h-10 w-10 text-[#E09A1C]" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-      </svg>
-      <span class="text-sm text-gray-400 font-bold uppercase tracking-wider animate-pulse">Carregando detalhes do livro...</span>
+  <div class="space-y-6">
+    <PageHeader title="Detalhes do livro" back="/estante" compact />
+
+    <div v-if="loading" class="space-y-6" aria-busy="true">
+      <div class="card flex flex-col gap-6 p-6 md:flex-row">
+        <div class="skeleton mx-auto h-60 w-40 shrink-0 md:mx-0"></div>
+        <div class="flex-1 space-y-4">
+          <div class="skeleton h-8 w-2/3"></div>
+          <div class="skeleton h-5 w-1/3"></div>
+          <div class="skeleton h-4 w-1/2"></div>
+          <div class="skeleton h-11 w-full max-w-md"></div>
+        </div>
+      </div>
+      <div class="card space-y-3 p-6">
+        <div class="skeleton h-4 w-24"></div>
+        <div class="skeleton h-4 w-full"></div>
+        <div class="skeleton h-4 w-full"></div>
+        <div class="skeleton h-4 w-3/4"></div>
+      </div>
     </div>
 
-    <!-- Main Content -->
+    <EmptyState v-else-if="!book" title="Não conseguimos abrir este livro." :description="errorMessage" :image="mascotReading">
+      <button type="button" class="btn btn-primary btn-sm" @click="fetchBook">Tentar novamente</button>
+      <RouterLink to="/explorar" class="btn btn-secondary btn-sm">Voltar ao Explorar</RouterLink>
+    </EmptyState>
+
     <template v-else>
-
-
-      <div class="hidden lg:flex items-center justify-between pb-3 border-b border-[#B06E02]/10">
-      <div class="flex items-center text-sm font-medium">
-        <button 
-          @click="goBack" 
-          class="flex items-center gap-2 text-gray-400 hover:text-[#B06E02] transition cursor-pointer"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-          Minha Estante
-        </button>
-        <span class="text-gray-300 mx-2.5">/</span>
-        <span class="text-sm font-bold text-[#13213C]">Detalhes do Livro</span>
-      </div>
-      
-      <div class="flex items-center gap-3">
-        <button type="button" class="p-2 text-[#B06E02] hover:bg-[#FFF5CD]/50 rounded-xl transition cursor-pointer">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-          </svg>
-        </button>
-        <button type="button" class="p-2 text-[#B06E02] hover:bg-[#FFF5CD]/50 rounded-xl transition cursor-pointer">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    
-    <div class="flex lg:hidden items-center justify-between py-2 border-b border-[#B06E02]/10 mb-2">
-      <button @click="goBack" class="p-1 text-[#13213C] hover:bg-gray-100 rounded-lg transition cursor-pointer">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-        </svg>
-      </button>
-      <span class="text-base font-bold text-[#13213C]">Detalhes do livro</span>
-      <button class="p-1 text-[#13213C] hover:bg-gray-100 rounded-lg transition cursor-pointer">
-        
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 10.742l1.99 1.99a3 3 0 004.243 0l1.99-1.99a3 3 0 000-4.243l-1.99-1.99a3 3 0 00-4.243 0l-1.99 1.99a3 3 0 000 4.243z" />
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21V12" />
-        </svg>
-      </button>
-    </div>
-
-    
-    
-    <div class="hidden lg:flex bg-[#13213C] rounded-3xl p-8 gap-8 items-center text-white">
-      
-      <img 
-        v-if="book.cover"
-        :src="book.cover" 
-        :alt="book.title"
-        class="w-40 h-60 object-cover rounded-2xl shadow-xl border border-white/10 flex-shrink-0"
-      />
-      <div 
-        v-else
-        class="w-40 h-60 rounded-2xl bg-white/10 border border-white/10 flex-shrink-0 flex flex-col items-center justify-center text-center p-3 shadow-xl"
-      >
-        <svg class="w-12 h-12 text-[#FCAE1E]/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-        </svg>
-        <span class="text-xs text-white/60 font-bold uppercase tracking-wider mt-3">Sem capa</span>
-      </div>
-      
-      <div class="flex-1 space-y-4">
-        <div>
-          <h1 class="text-3xl lg:text-4xl font-bold tracking-tight">{{ book.title }}</h1>
-          <p class="text-base text-white/80 mt-1.5">{{ book.author }}</p>
-        </div>
-        
-        
-        <div class="flex items-center gap-2 text-xs text-white/80">
-          <div class="flex items-center text-[#FCAE1E]">
-            <svg v-for="i in 4" :key="i" class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-              <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
-            </svg>
-            <svg class="w-4 h-4 text-white/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-            </svg>
-          </div>
-          <span class="font-bold ml-1">{{ book.rating }}</span>
-          <span>({{ book.reviewsCount }} avaliações)</span>
-        </div>
-
-        
-        <div class="flex flex-wrap gap-2.5">
-          <span 
-            v-for="tag in book.tags" 
-            :key="tag"
-            class="bg-white/10 hover:bg-white/15 border border-white/5 text-[#FFF5CD] text-xs font-semibold px-4 py-1.5 rounded-full select-none"
-          >
-            {{ tag }}
-          </span>
-        </div>
-
-        
-        <div class="flex flex-col gap-4 pt-2">
-          <div class="flex flex-wrap items-center gap-4">
-            <!-- Status Dropdown/Selector -->
-            <div class="flex items-center gap-2 bg-[#FFF5CD]/60 border border-[#FCAE1E]/30 rounded-xl px-4 py-2">
-              <span class="text-xs font-bold text-[#806602] uppercase tracking-wider">Estante:</span>
-              <select 
-                v-model="shelfStatus" 
-                @change="updateShelfStatus(shelfStatus)"
-                :disabled="savingShelf"
-                class="bg-transparent text-xs font-bold text-[#13213C] outline-none border-none py-0.5 cursor-pointer focus:ring-0"
+      <section class="rounded-3xl bg-hero p-6 text-hero-fg shadow-card md:p-8">
+        <div class="flex flex-col items-center gap-6 text-center md:flex-row md:items-start md:text-left">
+          <BookCover :src="book.cover" :title="book.title" size-class="w-36 h-52 md:w-40 md:h-60" rounded="rounded-2xl" eager />
+          <div class="min-w-0 flex-1 space-y-4">
+            <div>
+              <h2 class="text-2xl font-bold leading-tight tracking-tight md:text-3xl lg:text-4xl">{{ book.title }}</h2>
+              <p class="mt-1.5 text-base text-hero-muted">{{ book.author }}</p>
+              <p v-if="checkingAvailability" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-hero-muted" role="status">
+                <span class="thinking-dot inline-block h-1.5 w-1.5 rounded-full bg-accent"></span>
+                Verificando se dá para ler aqui
+              </p>
+              <p
+                v-else-if="availability"
+                class="mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+                :class="readingKind === 'full' ? 'bg-accent text-accent-fg' : readingKind === 'sample' ? 'bg-hero-fg/15 text-hero-fg' : 'bg-hero-fg/10 text-hero-muted'"
+                :title="readingLabels.description"
               >
-                <option value="">(Não Adicionado)</option>
-                <option value="Quero Ler">Quero Ler</option>
-                <option value="Lendo">Lendo</option>
-                <option value="Lido">Lido</option>
-              </select>
+                <AppIcon :name="readingKind === 'none' ? 'book-open' : 'check-circle'" class="h-3.5 w-3.5" />
+                {{ readingLabels.badge }}
+              </p>
             </div>
 
-            <!-- Add Review Button -->
-            <router-link :to="'/livro/' + $route.params.id + '/resenha'" class="bg-[#FCAE1E] hover:bg-[#FCAE1E]/95 text-white font-bold text-xs px-6 py-3.5 rounded-xl transition cursor-pointer select-none text-center">
-              Adicionar resenha
-            </router-link>
+            <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-hero-muted md:justify-start">
+              <span v-if="book.rating" class="flex items-center gap-1.5">
+                <StarRating :model-value="book.rating" readonly size="xs" />
+                <span class="font-bold text-hero-fg">{{ book.rating }}</span>
+                <span v-if="book.ratingsCount">({{ book.ratingsCount.toLocaleString('pt-BR') }} no catálogo)</span>
+              </span>
+              <span v-if="communityAverage" class="flex items-center gap-1.5">
+                <AppIcon name="users" class="h-4 w-4" />
+                <span class="font-bold text-hero-fg">{{ communityAverage }}</span>
+                <span>no Readex ({{ reviews.length }})</span>
+              </span>
+            </div>
 
-            <!-- Read Now Button -->
-            <router-link :to="'/ler/' + $route.params.id" class="bg-[#13213C] hover:bg-[#13213C]/95 text-white font-bold text-xs px-6 py-3.5 rounded-xl transition cursor-pointer select-none text-center flex items-center justify-center gap-1.5">
-              <svg class="w-4 h-4 text-[#FCAE1E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253" />
-              </svg>
-              Ler agora
-            </router-link>
-          </div>
+            <div v-if="book.categories.length" class="flex flex-wrap justify-center gap-2 md:justify-start">
+              <span v-for="tag in book.categories" :key="tag" class="rounded-full border border-hero-fg/15 bg-hero-fg/10 px-3 py-1 text-xs font-semibold">
+                {{ tag }}
+              </span>
+            </div>
 
-          <!-- Reading Progress Editor (only if status is Lendo) -->
-          <div v-if="shelfStatus === 'Lendo'" class="bg-white border border-[#B06E02]/10 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4 shadow-xs w-full max-w-md">
-            <div class="flex-1 w-full">
-              <div class="flex justify-between items-center mb-1">
-                <span class="text-xs font-bold text-[#806602]">Páginas lidas:</span>
-                <span class="text-xs font-bold text-[#13213C]">{{ pagesRead }} / {{ book.paginas }}</span>
+            <div class="space-y-3 pt-1">
+              <div class="flex flex-wrap items-center justify-center gap-2 md:justify-start" role="group" aria-label="Status na estante">
+                <button
+                  v-for="status in SHELF_STATUSES"
+                  :key="status"
+                  type="button"
+                  :disabled="savingShelf"
+                  :aria-pressed="shelfStatus === status"
+                  class="btn btn-sm border border-hero-fg/20"
+                  :class="shelfStatus === status ? 'bg-accent text-accent-fg border-transparent' : 'bg-hero-fg/10 text-hero-fg hover:bg-hero-fg/20'"
+                  @click="updateShelf(status)"
+                >
+                  <AppIcon v-if="shelfStatus === status" name="check" class="h-4 w-4" />
+                  {{ status }}
+                </button>
+                <button v-if="shelfItem" type="button" :disabled="savingShelf" class="btn btn-sm text-hero-muted hover:text-hero-fg" @click="removeFromShelf">
+                  Remover
+                </button>
               </div>
-              <input 
-                type="range" 
-                v-model.number="pagesRead" 
-                min="0" 
-                :max="book.paginas" 
-                class="w-full accent-[#FCAE1E]" 
-              />
-            </div>
-            <button 
-              @click="updateReadingProgress" 
-              :disabled="savingShelf"
-              class="bg-[#13213C] hover:bg-[#13213C]/90 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition cursor-pointer flex-shrink-0 w-full sm:w-auto text-center"
-            >
-              Salvar Progresso
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
 
-    
-    <div class="flex lg:hidden bg-[#13213C] rounded-3xl p-6 flex-col items-center text-center text-white pt-8">
-      <img 
-        v-if="book.cover"
-        :src="book.cover" 
-        :alt="book.title"
-        class="w-28 h-40 object-cover rounded-xl shadow-md border border-white/10 mb-4"
-      />
-      <div 
-        v-else
-        class="w-28 h-40 rounded-xl bg-white/10 border border-white/10 flex flex-col items-center justify-center text-center p-3 shadow-md mb-4"
-      >
-        <svg class="w-10 h-10 text-[#FCAE1E]/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-        </svg>
-        <span class="text-[10px] text-white/60 font-bold uppercase tracking-wider mt-2">Sem capa</span>
-      </div>
-      <h1 class="text-xl font-bold">{{ book.title }}</h1>
-      <p class="text-sm text-white/80 mt-1">{{ book.author }}</p>
-    </div>
-
-    
-    <div class="flex lg:hidden flex-col gap-4 bg-white border border-[#B06E02]/10 p-5 rounded-2xl shadow-xs">
-      <div class="flex justify-between items-center">
-        
-        <img 
-          :src="mascotReading" 
-          alt="Mascote Readex"
-          class="w-10 h-10 object-contain"
-        />
-        
-        <div class="flex items-center gap-1.5 text-xs text-[#806602]">
-          <div class="flex items-center text-[#FCAE1E]">
-            <svg v-for="i in 4" :key="i" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-              <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
-            </svg>
-            <svg class="w-3.5 h-3.5 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-            </svg>
-          </div>
-          <span class="font-bold">{{ book.rating }}</span>
-          <span class="text-gray-400">({{ book.reviewsCount }})</span>
-        </div>
-      </div>
-      
-      <div>
-        <div class="w-full bg-gray-200/60 rounded-full h-2 overflow-hidden">
-          <div class="bg-[#FCAE1E] h-2 rounded-full" :style="{ width: book.progress + '%' }"></div>
-        </div>
-        <p class="text-xs text-gray-400 font-semibold text-center mt-2.5">
-          {{ book.progress }}% • {{ book.pagesRead }} de {{ book.paginas }} páginas
-        </p>
-      </div>
-
-      <!-- Mobile Shelf Status Selector -->
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#B06E02]/5">
-        <span class="text-xs font-bold text-[#806602] uppercase tracking-wider">Estante:</span>
-        <select 
-          v-model="shelfStatus" 
-          @change="updateShelfStatus(shelfStatus)"
-          :disabled="savingShelf"
-          class="bg-transparent text-xs font-bold text-[#13213C] outline-none border border-[#B06E02]/10 rounded-xl px-2 py-1.5 cursor-pointer focus:ring-0"
-        >
-          <option value="">(Não Adicionado)</option>
-          <option value="Quero Ler">Quero Ler</option>
-          <option value="Lendo">Lendo</option>
-          <option value="Lido">Lido</option>
-        </select>
-      </div>
-
-      <!-- Mobile Read Now Button -->
-      <div class="pt-2 border-t border-[#B06E02]/5">
-        <router-link 
-          :to="'/ler/' + $route.params.id" 
-          class="w-full bg-[#13213C] text-white font-bold text-xs py-2.5 rounded-xl transition cursor-pointer text-center flex items-center justify-center gap-1.5"
-        >
-          <svg class="w-3.5 h-3.5 text-[#FCAE1E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253" />
-          </svg>
-          Ler agora
-        </router-link>
-      </div>
-
-      <!-- Mobile Reading Progress Editor (only if status is Lendo) -->
-      <div v-if="shelfStatus === 'Lendo'" class="pt-2 border-t border-[#B06E02]/5 space-y-2">
-        <div class="flex justify-between items-center">
-          <span class="text-[11px] font-bold text-[#806602]">Ajustar páginas lidas:</span>
-          <input 
-            type="number" 
-            v-model.number="pagesRead" 
-            min="0" 
-            :max="book.paginas"
-            class="w-16 text-center text-xs font-bold bg-[#E5ECF6] border border-[#B06E02]/10 rounded-lg py-1 px-1.5 focus:outline-none"
-          />
-        </div>
-        <input 
-          type="range" 
-          v-model.number="pagesRead" 
-          min="0" 
-          :max="book.paginas" 
-          class="w-full accent-[#FCAE1E]" 
-        />
-        <button 
-          @click="updateReadingProgress" 
-          :disabled="savingShelf"
-          class="w-full bg-[#13213C] text-white font-bold text-xs py-2.5 rounded-xl transition cursor-pointer text-center"
-        >
-          Salvar Progresso
-        </button>
-      </div>
-    </div>
-
-    
-    <div class="flex lg:hidden border-b border-[#B06E02]/10 w-full mb-2">
-      <button 
-        @click="activeTabMobile = 'detalhes'"
-        class="flex-1 text-center pb-2.5 text-xs font-bold transition relative cursor-pointer"
-        :class="activeTabMobile === 'detalhes' ? 'text-[#13213C]' : 'text-gray-400'"
-      >
-        Detalhes
-        <span v-if="activeTabMobile === 'detalhes'" class="absolute bottom-0 left-0 right-0 h-[2px] bg-[#B06E02]"></span>
-      </button>
-      <button 
-        @click="activeTabMobile = 'anotacoes'"
-        class="flex-1 text-center pb-2.5 text-xs font-bold transition relative cursor-pointer"
-        :class="activeTabMobile === 'anotacoes' ? 'text-[#13213C]' : 'text-gray-400'"
-      >
-        Anotações
-        <span v-if="activeTabMobile === 'anotacoes'" class="absolute bottom-0 left-0 right-0 h-[2px] bg-[#B06E02]"></span>
-      </button>
-      <button 
-        @click="activeTabMobile = 'resenhas'"
-        class="flex-1 text-center pb-2.5 text-xs font-bold transition relative cursor-pointer"
-        :class="activeTabMobile === 'resenhas' ? 'text-[#13213C]' : 'text-gray-400'"
-      >
-        Resenhas
-        <span v-if="activeTabMobile === 'resenhas'" class="absolute bottom-0 left-0 right-0 h-[2px] bg-[#B06E02]"></span>
-      </button>
-    </div>
-
-    
-    
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      
-      
-      <div 
-        class="space-y-6 lg:col-span-1"
-        :class="[activeTabMobile === 'detalhes' ? 'block' : 'hidden lg:block']"
-      >
-        
-        <div class="hidden lg:block bg-white border border-[#B06E02]/10 p-5 rounded-2xl shadow-xs space-y-4">
-          <h2 class="text-xs font-bold text-[#806602] uppercase tracking-widest">Informações</h2>
-          
-          <div class="space-y-3.5 divide-y divide-[#B06E02]/10">
-            <div class="flex justify-between items-center py-2 text-xs">
-              <span class="text-gray-400 font-semibold">Editora</span>
-              <span class="font-bold text-[#13213C]">{{ book.editora }}</span>
-            </div>
-            <div class="flex justify-between items-center pt-3 pb-1 text-xs">
-              <span class="text-gray-400 font-semibold">Ano</span>
-              <span class="font-bold text-[#13213C]">{{ book.ano }}</span>
-            </div>
-            <div class="flex justify-between items-center pt-3 pb-1 text-xs">
-              <span class="text-gray-400 font-semibold">Páginas</span>
-              <span class="font-bold text-[#13213C]">{{ book.paginas }}</span>
-            </div>
-            <div class="flex justify-between items-center pt-3 pb-1 text-xs">
-              <span class="text-gray-400 font-semibold">Gênero</span>
-              <span class="font-bold text-[#13213C]">{{ book.genero }}</span>
+              <div class="flex flex-wrap items-center justify-center gap-2 md:justify-start">
+                <RouterLink
+                  v-if="readingKind !== 'none' || shelfStatus === 'Lendo' || shelfStatus === 'Quero Ler'"
+                  :to="`/ler/${bookId}`"
+                  class="btn btn-sm"
+                  :class="readingKind === 'none' ? 'bg-hero-fg/10 text-hero-fg hover:bg-hero-fg/20' : 'btn-accent'"
+                >
+                  <AppIcon :name="readingKind === 'full' ? 'book-open' : 'play'" class="h-4 w-4" />
+                  {{ readingLabels.action }}
+                </RouterLink>
+                <RouterLink :to="`/livro/${bookId}/resenha`" class="btn btn-sm bg-hero-fg text-hero hover:brightness-95">
+                  <AppIcon name="pencil" class="h-4 w-4" />
+                  {{ myReview ? 'Editar minha resenha' : 'Escrever resenha' }}
+                </RouterLink>
+              </div>
             </div>
           </div>
         </div>
+      </section>
 
-        
-        <div class="hidden lg:block bg-white border border-[#B06E02]/10 p-5 rounded-2xl shadow-xs space-y-3.5">
-          <h2 class="text-xs font-bold text-[#806602] uppercase tracking-widest">Seu progresso</h2>
-          
-          <div class="flex justify-between items-center">
-            <div>
-              <span class="text-lg font-bold text-[#13213C]">{{ book.pagesRead }} / {{ book.paginas }} páginas</span>
-              <span class="text-[11px] text-gray-400 font-semibold block mt-0.5">{{ book.paginas - book.pagesRead }} páginas restantes</span>
-            </div>
-            <span class="text-sm font-bold text-[#806602]">{{ book.progress }}%</span>
-          </div>
-          
-          <div class="w-full bg-gray-200/60 rounded-full h-2 overflow-hidden">
-            <div class="bg-[#FCAE1E] h-2 rounded-full" :style="{ width: book.progress + '%' }"></div>
-          </div>
-        </div>
-      </div>
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div class="space-y-6 lg:col-span-1">
+          <section v-if="meta.length" class="card p-5" aria-labelledby="info-title">
+            <h2 id="info-title" class="section-title mb-3">Informações</h2>
+            <dl class="divide-y divide-border">
+              <div v-for="item in meta" :key="item.label" class="flex items-center justify-between gap-4 py-2.5 text-sm">
+                <dt class="font-semibold text-fg-muted">{{ item.label }}</dt>
+                <dd class="truncate text-right font-bold text-fg">{{ item.value }}</dd>
+              </div>
+            </dl>
+          </section>
 
-      
-      <div class="lg:col-span-2 space-y-6">
-        
-        
-        <div 
-          class="bg-white border border-[#B06E02]/10 p-6 rounded-2xl shadow-xs space-y-3.5"
-          :class="[activeTabMobile === 'detalhes' ? 'block' : 'hidden lg:block']"
-        >
-          <h2 class="text-xs font-bold text-[#806602] uppercase tracking-widest">Sinopse</h2>
-          <p class="text-xs lg:text-sm text-gray-400 font-medium leading-relaxed whitespace-pre-line">
-            {{ book.synopsis }}
-          </p>
-        </div>
-
-        
-        <div 
-          class="block lg:hidden bg-[#FFFBEA]/40 border border-[#B06E02]/10 p-4 rounded-2xl shadow-xs text-center"
-          :class="[activeTabMobile === 'detalhes' ? 'block' : 'hidden']"
-        >
-          <div class="grid grid-cols-4 gap-2">
-            <div>
-              <span class="block text-xs font-bold text-[#13213C] truncate">{{ book.editora }}</span>
-              <span class="text-[10px] text-gray-400 font-semibold block mt-0.5">Editora</span>
-            </div>
-            <div>
-              <span class="block text-xs font-bold text-[#13213C]">{{ book.ano }}</span>
-              <span class="text-[10px] text-gray-400 font-semibold block mt-0.5">Ano</span>
-            </div>
-            <div>
-              <span class="block text-xs font-bold text-[#13213C]">{{ book.paginas }}</span>
-              <span class="text-[10px] text-gray-400 font-semibold block mt-0.5">Páginas</span>
-            </div>
-            <div>
-              <span class="block text-xs font-bold text-[#13213C] truncate">{{ book.genero }}</span>
-              <span class="text-[10px] text-gray-400 font-semibold block mt-0.5">Gênero</span>
-            </div>
-          </div>
-        </div>
-
-        
-        <div 
-          class="space-y-4"
-          :class="[activeTabMobile === 'resenhas' ? 'block' : 'hidden lg:block']"
-        >
-          <div class="flex justify-between items-center">
-            <h2 class="text-xs font-bold text-[#806602] uppercase tracking-widest">Resenhas da comunidade</h2>
-            <span class="text-xs text-gray-400 font-semibold hover:text-[#B06E02] transition cursor-pointer select-none">
-              Ver todas ({{ book.reviewsCount }}) →
-            </span>
-          </div>
-
-          <div v-if="bookReviews.length === 0" class="text-center py-8 text-gray-400 text-xs font-semibold border-2 border-dashed border-[#B06E02]/15 rounded-2xl bg-[#FFFBEA]/30">
-            Nenhuma resenha foi publicada para este livro ainda. Seja o primeiro a avaliar!
-          </div>
-          <div v-else class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div 
-              v-for="review in bookReviews" 
-              :key="review.name + review.date"
-              class="bg-white border border-[#B06E02]/10 p-4 rounded-2xl shadow-xs flex flex-col justify-between"
-            >
-              <div class="space-y-3">
-                <div class="flex items-center gap-3">
-                  
-                  <div class="w-8 h-8 bg-[#13213C] rounded-full flex items-center justify-center text-xs font-bold text-white shadow-sm">
-                    {{ review.name.charAt(0) }}
-                  </div>
-                  <div>
-                    <h4 class="text-xs font-bold text-[#13213C]">{{ review.name }}</h4>
-                    <span class="text-[9px] text-gray-400 block">{{ review.date }}</span>
-                  </div>
-                </div>
-                
-                <div class="flex items-center text-[#FCAE1E]">
-                  <svg v-for="s in review.rating" :key="s" class="w-3 h-3 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
-                  </svg>
-                </div>
-                
-                <p class="text-[10px] text-gray-400/90 leading-relaxed font-medium">
-                  "{{ review.text }}"
+          <section v-if="shelfStatus === 'Lendo'" class="card space-y-4 p-5" aria-labelledby="progress-title">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="progress-title" class="section-title">Seu progresso</h2>
+                <p class="mt-2 text-lg font-bold text-fg">
+                  {{ pagesRead }}<span v-if="pageCount" class="text-sm font-semibold text-fg-muted"> / {{ pageCount }} páginas</span>
+                  <span v-else class="text-sm font-semibold text-fg-muted"> páginas lidas</span>
                 </p>
+                <p v-if="pagesLeft !== null" class="text-xs font-semibold text-fg-muted">{{ pagesLeft }} páginas restantes</p>
               </div>
+              <span v-if="pageCount" class="text-sm font-bold text-gold">{{ progress }}%</span>
             </div>
-          </div>
+            <ProgressBar v-if="pageCount" :value="progress" label="Progresso da leitura" />
+            <div class="space-y-3">
+              <label class="block">
+                <span class="label">Atualizar páginas lidas</span>
+                <div class="flex items-center gap-3">
+                  <input
+                    v-if="pageCount"
+                    v-model.number="pagesRead"
+                    type="range"
+                    min="0"
+                    :max="pageCount"
+                    class="h-2 flex-1 cursor-pointer accent-accent"
+                    aria-label="Páginas lidas"
+                  />
+                  <input v-model.number="pagesRead" type="number" min="0" :max="pageCount ?? undefined" class="input w-24 py-2 text-center text-sm" aria-label="Páginas lidas em número" />
+                </div>
+              </label>
+              <button type="button" :disabled="savingShelf" class="btn btn-primary btn-sm w-full" @click="saveProgress">
+                {{ savingShelf ? 'Salvando...' : 'Salvar progresso' }}
+              </button>
+            </div>
+          </section>
+
+          <section v-else-if="shelfItem" class="card p-5" aria-labelledby="shelf-title">
+            <h2 id="shelf-title" class="section-title">Na sua estante</h2>
+            <p class="mt-2 text-sm font-bold text-fg">{{ shelfItem.status }}</p>
+            <p class="text-xs font-semibold text-fg-muted">
+              {{ shelfItem.status === 'Lido' ? 'Concluído em' : 'Adicionado em' }} {{ formatDate(shelfItem.updatedAt) }}
+            </p>
+          </section>
         </div>
 
+        <div class="space-y-6 lg:col-span-2">
+          <section class="card p-6" aria-labelledby="synopsis-title">
+            <h2 id="synopsis-title" class="section-title mb-3">Sinopse</h2>
+            <p v-if="book.description" class="whitespace-pre-line text-sm leading-relaxed text-fg-muted">{{ synopsisText }}</p>
+            <p v-else class="text-sm font-medium text-fg-muted">Este livro ainda não tem sinopse no catálogo.</p>
+            <button v-if="synopsisIsLong" type="button" class="mt-3 text-xs font-bold text-primary hover:underline" @click="synopsisExpanded = !synopsisExpanded">
+              {{ synopsisExpanded ? 'Mostrar menos' : 'Continuar lendo' }}
+            </button>
+          </section>
+
+          <section v-if="insightsEnabled" class="rounded-2xl bg-hero p-6 text-hero-fg shadow-card" aria-labelledby="ai-insights-title">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="ai-insights-title" class="text-xs font-bold uppercase tracking-widest text-accent">Insights com IA</h2>
+                <p class="mt-1 text-xs font-medium text-hero-muted">Resumo sem spoilers, temas e perguntas para a sua resenha.</p>
+              </div>
+              <MascotImage :src="mascotReading" size-class="h-12 w-12" />
+            </div>
+
+            <div v-if="!insight && !loadingInsight" class="mt-4 space-y-3">
+              <p v-if="insightError" role="alert" class="text-xs font-semibold text-danger">{{ insightError }}</p>
+              <button type="button" class="btn btn-accent btn-sm" @click="fetchInsight()">
+                <AppIcon name="sparkles" class="h-4 w-4" />
+                Gerar insights deste livro
+              </button>
+            </div>
+
+            <div v-else-if="loadingInsight" class="mt-4 space-y-3" role="status" aria-label="Gerando insights">
+              <div class="skeleton h-4 w-full bg-hero-fg/10"></div>
+              <div class="skeleton h-4 w-5/6 bg-hero-fg/10"></div>
+              <div class="skeleton h-4 w-2/3 bg-hero-fg/10"></div>
+              <p class="flex items-center gap-1 text-xs font-semibold text-hero-muted">
+                <span class="thinking-dot inline-block h-1.5 w-1.5 rounded-full bg-accent"></span>
+                <span class="thinking-dot inline-block h-1.5 w-1.5 rounded-full bg-accent"></span>
+                <span class="thinking-dot inline-block h-1.5 w-1.5 rounded-full bg-accent"></span>
+                <span class="ml-1">Lendo o livro por você</span>
+              </p>
+            </div>
+
+            <div v-else-if="insight" class="mt-4 space-y-5">
+              <p class="text-sm leading-relaxed">{{ insight.summary }}</p>
+
+              <div class="flex flex-wrap gap-2">
+                <span v-for="theme in insight.themes" :key="theme" class="rounded-full border border-hero-fg/20 bg-hero-fg/10 px-3 py-1 text-[11px] font-bold">
+                  {{ theme }}
+                </span>
+              </div>
+
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div class="space-y-1">
+                  <h3 class="text-[11px] font-bold uppercase tracking-widest text-accent">Para quem é</h3>
+                  <p class="text-xs leading-relaxed text-hero-muted">{{ insight.idealFor }}</p>
+                </div>
+                <div class="space-y-1">
+                  <h3 class="text-[11px] font-bold uppercase tracking-widest text-accent">Dica de leitura</h3>
+                  <p class="text-xs leading-relaxed text-hero-muted">{{ insight.readingTip }}</p>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <h3 class="text-[11px] font-bold uppercase tracking-widest text-accent">Para discutir ou resenhar</h3>
+                <ol class="list-inside list-decimal space-y-1.5 text-xs leading-relaxed text-hero-muted">
+                  <li v-for="question in insight.discussionQuestions" :key="question">{{ question }}</li>
+                </ol>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-hero-fg/10 pt-3">
+                <AiBadge tone="onDark" label="Gerado por IA. Pode conter imprecisões." />
+                <button type="button" class="text-xs font-bold text-accent hover:underline" @click="fetchInsight(true)">Gerar novamente</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-4" aria-labelledby="reviews-title">
+            <div class="flex items-center justify-between">
+              <h2 id="reviews-title" class="section-title">Resenhas da comunidade</h2>
+              <span class="text-xs font-semibold text-fg-muted">{{ reviews.length }} {{ reviews.length === 1 ? 'resenha' : 'resenhas' }}</span>
+            </div>
+
+            <div v-if="loadingReviews" class="grid gap-4 md:grid-cols-2" aria-busy="true">
+              <div v-for="n in 2" :key="n" class="card space-y-3 p-4">
+                <div class="flex items-center gap-3">
+                  <div class="skeleton h-9 w-9 rounded-full"></div>
+                  <div class="skeleton h-4 w-28"></div>
+                </div>
+                <div class="skeleton h-4 w-full"></div>
+                <div class="skeleton h-4 w-2/3"></div>
+              </div>
+            </div>
+
+            <EmptyState v-else-if="reviews.length === 0" title="Ninguém resenhou este livro ainda." description="Seja a primeira pessoa a compartilhar o que achou." compact>
+              <RouterLink :to="`/livro/${bookId}/resenha`" class="btn btn-primary btn-sm">Escrever resenha</RouterLink>
+            </EmptyState>
+
+            <div v-else class="grid gap-4 md:grid-cols-2">
+              <article
+                v-for="(review, index) in reviews"
+                :key="review.id"
+                v-reveal="Math.min(index, 6)"
+                class="card flex flex-col gap-3 p-4"
+                :class="review.userId === userId ? 'border-primary/40' : ''"
+              >
+                <div class="flex items-center gap-3">
+                  <UserAvatar :src="review.user?.avatarUrl" :name="review.user?.name || 'Leitor'" size-class="h-9 w-9" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-bold text-fg">
+                      {{ review.user?.name || 'Leitor' }}
+                      <span v-if="review.userId === userId" class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">você</span>
+                    </p>
+                    <p class="text-[11px] font-semibold text-fg-muted">{{ formatDate(review.createdAt) }}</p>
+                  </div>
+                  <StarRating :model-value="review.rating" readonly size="xs" />
+                </div>
+                <p v-if="review.comment" class="text-sm leading-relaxed text-fg-muted">{{ review.comment }}</p>
+                <p v-else class="text-xs font-medium italic text-fg-muted">Avaliação sem comentário.</p>
+              </article>
+            </div>
+          </section>
+        </div>
       </div>
-
-    </div>
-
     </template>
   </div>
 </template>
-
-<style scoped>
-</style>

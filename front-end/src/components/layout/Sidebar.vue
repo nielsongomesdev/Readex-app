@@ -1,155 +1,114 @@
-
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
+import { avatarUrl, handle, logout, name } from '../../store/userStore'
+import { useConfirm } from '../../composables/useConfirm'
+import AppIcon, { type IconName } from '../ui/AppIcon.vue'
+import UserAvatar from '../ui/UserAvatar.vue'
+import QuickPreferences from '../ui/QuickPreferences.vue'
+import mascotLogo from '../../assets/images/mascote-3.png'
+import mascotBye from '../../assets/images/mascote-2.png'
+
 defineOptions({ name: 'AppSidebar' })
- 
-import { name, avatarUrl } from '../../store/userStore'
 
-const props = defineProps({
-  isMobile: {
-    type: Boolean,
-    default: false
-  }
-})
+const props = defineProps<{ isMobile?: boolean }>()
+const emit = defineEmits<{ close: [] }>()
 
-const emit = defineEmits(['close'])
+const router = useRouter()
+const { confirm: confirmDialog } = useConfirm()
 
-const mainLinks = [
+interface NavLink {
+  name: string
+  path: string
+  icon: IconName
+}
+
+const mainLinks: NavLink[] = [
   { name: 'Início', path: '/dashboard', icon: 'home' },
-  { name: 'Minha Estante', path: '/estante', icon: 'bookshelf' },
-  { name: 'Explorar', path: '/explorar', icon: 'explore' },
-  { name: 'Comunidade', path: '/comunidade', icon: 'community' },
-  { name: 'Progresso', path: '/progresso', icon: 'progress' },
-  { name: 'Perfil', path: '/perfil', icon: 'profile' }
+  { name: 'Minha Estante', path: '/estante', icon: 'book-open' },
+  { name: 'Explorar', path: '/explorar', icon: 'search' },
+  { name: 'Readex AI', path: '/ai', icon: 'sparkles' },
+  { name: 'Comunidade', path: '/comunidade', icon: 'users' },
+  { name: 'Progresso', path: '/progresso', icon: 'chart-bar' },
+  { name: 'Perfil', path: '/perfil', icon: 'user' },
 ]
 
-const settingsLink = { name: 'Configurações', path: '/configuracoes', icon: 'settings' }
-
 const handleLinkClick = () => {
-  if (props.isMobile) {
-    emit('close')
-  }
+  if (props.isMobile) emit('close')
+}
+
+const handleLogout = async () => {
+  const confirmed = await confirmDialog({
+    title: 'Sair da conta?',
+    message: 'Você vai precisar entrar de novo para acessar sua estante e suas resenhas.',
+    confirmLabel: 'Sair',
+    cancelLabel: 'Continuar aqui',
+    image: mascotBye,
+  })
+  if (!confirmed) return
+  logout()
+  emit('close')
+  router.push('/login')
 }
 </script>
 
 <template>
-  <aside 
-    class="h-screen bg-[#FFFDF3] text-[#13213C] flex flex-col justify-between select-none"
-    :class="[isMobile ? 'w-64 shadow-2xl z-50' : 'w-64 fixed left-0 top-0 border-r border-[#B06E02]/10']"
+  <aside
+    class="flex h-dvh w-72 flex-col border-r border-border bg-surface text-fg"
+    :class="isMobile ? 'shadow-pop' : 'fixed left-0 top-0 w-64'"
   >
-    
-    <div>
-      <div class="h-16 px-6 flex items-center justify-between border-b border-[#B06E02]/10">
-        
-        <div class="flex items-center gap-3">
-          <div class="w-8 h-8 bg-white border border-[#B06E02]/10 rounded-lg flex items-center justify-center p-1.5 shadow-sm">
-            <img 
-              src="../../assets/images/mascote-3.png" 
-              alt="Mascote Readex lendo" 
-              class="w-full h-full object-contain"
-            />
-          </div>
-          <span class="text-lg font-bold text-[#B06E02] tracking-wide">Readex</span>
-        </div>
-
-        
-        <button 
-          v-if="isMobile" 
-          @click="emit('close')" 
-          type="button" 
-          class="text-gray-400 hover:text-[#B06E02] focus:outline-none p-1.5 hover:bg-gray-100 rounded-lg transition"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      
-      <nav class="mt-6 px-4 space-y-1">
-        
-        <router-link 
-          v-for="link in mainLinks" 
-          :key="link.name" 
-          :to="link.path"
-          @click="handleLinkClick"
-          class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium text-[#806602]/80 hover:text-[#B06E02] hover:bg-[#FFF5CD]/50 transition duration-150 group"
-          active-class="bg-[#13213C] text-[#FFF5CD] font-semibold hover:bg-[#13213C] shadow-sm"
-        >
-          
-          <span class="text-[#806602]/60 group-hover:text-[#B06E02] group-[.router-link-active]:text-[#FFF5CD]">
-            
-            <svg v-if="link.icon === 'home'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-            </svg>
-
-            
-            <svg v-else-if="link.icon === 'bookshelf'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-            </svg>
-
-            
-            <svg v-else-if="link.icon === 'explore'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 10.742l1.99 1.99a3 3 0 004.243 0l1.99-1.99a3 3 0 000-4.243l-1.99-1.99a3 3 0 00-4.243 0l-1.99 1.99a3 3 0 000 4.243zM12 21V12" />
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 12v9m0 0l-3-3m3 3l3-3" />
-            </svg>
-
-            
-            <svg v-else-if="link.icon === 'community'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-
-            
-            <svg v-else-if="link.icon === 'progress'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-            </svg>
-
-            
-            <svg v-else-if="link.icon === 'profile'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-            </svg>
-          </span>
-          {{ link.name }}
-        </router-link>
-
-        
-        <div class="h-px bg-[#B06E02]/10 my-4"></div>
-
-        
-        <router-link 
-          :to="settingsLink.path"
-          @click="handleLinkClick"
-          class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium text-[#806602]/80 hover:text-[#B06E02] hover:bg-[#FFF5CD]/50 transition duration-150 group"
-          active-class="bg-[#13213C] text-[#FFF5CD] font-semibold hover:bg-[#13213C] shadow-sm"
-        >
-          <span class="text-[#806602]/60 group-hover:text-[#B06E02] group-[.router-link-active]:text-[#FFF5CD]">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </span>
-          {{ settingsLink.name }}
-        </router-link>
-      </nav>
+    <div class="flex h-16 items-center justify-between border-b border-border px-5">
+      <RouterLink to="/dashboard" class="flex items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" @click="handleLinkClick">
+        <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-2">
+          <img :src="mascotLogo" alt="" class="h-7 w-7 object-contain" />
+        </span>
+        <span class="text-lg font-bold tracking-wide text-primary">Readex</span>
+      </RouterLink>
+      <button v-if="isMobile" type="button" class="icon-btn text-fg-muted" aria-label="Fechar menu" @click="emit('close')">
+        <AppIcon name="close" />
+      </button>
     </div>
 
-    
-    <div class="p-4">
-      <div class="bg-white border border-[#B06E02]/10 rounded-2xl p-3 flex items-center gap-3.5 shadow-[0_4px_16px_rgba(176,110,2,0.03)]">
-        
-        <img 
-          :src="avatarUrl" 
-          :alt="name || 'Avatar'"
-          class="w-10 h-10 rounded-full object-cover border border-[#B06E02]/10 shadow-xs"
-        />
-        
-        <div class="min-w-0 flex-1">
-          <h4 class="text-sm font-bold text-[#13213C] truncate leading-tight">{{ name }}</h4>
-          <span class="text-[11px] text-gray-400 font-semibold block mt-0.5 leading-none">Leitor</span>
-        </div>
+    <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Navegação principal">
+      <RouterLink
+        v-for="link in mainLinks"
+        :key="link.path"
+        :to="link.path"
+        class="group flex items-center gap-3.5 rounded-xl px-4 py-3 text-sm font-medium text-fg-muted transition duration-150 hover:bg-primary/10 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        active-class="!bg-ink !text-ink-fg shadow-sm"
+        @click="handleLinkClick"
+      >
+        <AppIcon :name="link.icon" class="h-5 w-5" />
+        {{ link.name }}
+      </RouterLink>
+
+      <div class="divider !my-3"></div>
+
+      <RouterLink
+        to="/configuracoes"
+        class="group flex items-center gap-3.5 rounded-xl px-4 py-3 text-sm font-medium text-fg-muted transition duration-150 hover:bg-primary/10 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        active-class="!bg-ink !text-ink-fg shadow-sm"
+        @click="handleLinkClick"
+      >
+        <AppIcon name="cog" class="h-5 w-5" />
+        Configurações
+      </RouterLink>
+
+      <QuickPreferences variant="row" placement="top" align="left" />
+    </nav>
+
+    <div class="border-t border-border p-3">
+      <div class="flex items-center gap-3 rounded-2xl border border-border bg-surface-2 p-3">
+        <RouterLink to="/perfil" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" @click="handleLinkClick">
+          <UserAvatar :src="avatarUrl" :name="name || 'Leitor'" size-class="h-10 w-10" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-bold leading-tight text-fg">{{ name || 'Leitor' }}</span>
+            <span class="mt-0.5 block truncate text-[11px] font-semibold text-fg-muted">{{ handle || 'Leitor no Readex' }}</span>
+          </span>
+        </RouterLink>
+        <button type="button" class="icon-btn h-9 w-9 text-fg-muted hover:text-danger" aria-label="Sair da conta" title="Sair da conta" @click="handleLogout">
+          <AppIcon name="logout" class="h-5 w-5" />
+        </button>
       </div>
     </div>
   </aside>
 </template>
-
-<style scoped>
-</style>

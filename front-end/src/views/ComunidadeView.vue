@@ -1,457 +1,300 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { api } from '../services/api'
-import { userId as currentUserId } from '../store/userStore'
+import { computed, onMounted, ref } from 'vue'
+import { getApiErrorMessage } from '@/services/api'
+import { reviewsApi, type Review } from '@/services/reviews'
+import { usersApi, type PublicUser } from '@/services/users'
+import { userId as currentUserId } from '@/store/userStore'
+import { pop } from '@/lib/motion'
+import { useToast } from '@/composables/useToast'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import BookCover from '@/components/ui/BookCover.vue'
+import StarRating from '@/components/ui/StarRating.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import UserAvatar from '@/components/ui/UserAvatar.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import mascotCommunity from '@/assets/images/mascote-6.png'
 
-const activeTab = ref('Todos')
-const tabs = ['Todos', 'Seguindo', 'Resenhas', 'Discussões']
-const loading = ref(false)
-const loadingUsers = ref(false)
+type FeedTab = 'todos' | 'seguindo'
 
-const posts = ref<any[]>([])
-const usersToFollow = ref<any[]>([])
+const toast = useToast()
+
+const activeTab = ref<FeedTab>('todos')
+const reviews = ref<Review[]>([])
+const loading = ref(true)
+const errorMessage = ref('')
+
+const people = ref<(PublicUser & { following: boolean; pending: boolean })[]>([])
+const loadingPeople = ref(true)
+
+const tabs: { id: FeedTab; name: string }[] = [
+  { id: 'todos', name: 'Todos' },
+  { id: 'seguindo', name: 'Seguindo' },
+]
+
+const isLiked = (review: Review) => (review.likes ?? []).some((like) => like.userId === currentUserId.value)
+
+const trendingBooks = computed(() => {
+  const counts = new Map<string, { id: string; title: string; author: string; coverUrl: string | null; count: number }>()
+  for (const review of reviews.value) {
+    if (!review.book) continue
+    const entry = counts.get(review.book.id) ?? { ...review.book, coverUrl: review.book.coverUrl ?? null, count: 0 }
+    entry.count += 1
+    counts.set(review.book.id, entry)
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 4)
+})
+
+const formatTime = (value: string) => {
+  const diffMs = Date.now() - new Date(value).getTime()
+  const minutes = Math.floor(diffMs / 60000)
+  if (minutes < 1) return 'agora'
+  if (minutes < 60) return `há ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `há ${hours} h`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `há ${days} ${days === 1 ? 'dia' : 'dias'}`
+  return new Date(value).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
+}
 
 const fetchReviews = async () => {
   loading.value = true
+  errorMessage.value = ''
   try {
-    const res = await api.get('/reviews')
-    const reviews = res.data || []
-    
-    posts.value = reviews.map((rev: any) => {
-      const isLiked = rev.likes ? rev.likes.some((like: any) => like.userId === currentUserId.value) : false
-      const timeFormatted = new Date(rev.createdAt).toLocaleDateString('pt-BR', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-      
-      return {
-        id: rev.id,
-        user: { name: rev.user?.name || 'Leitor anônimo', time: timeFormatted },
-        text: rev.comment || 'Nenhum comentário.',
-        book: `${rev.book?.title || 'Livro Desconhecido'} — ${rev.book?.author || 'Autor Desconhecido'}`,
-        likes: rev.likes ? rev.likes.length : 0,
-        comments: 0,
-        isLiked: isLiked
-      }
-    })
-
-    // Calculate trending tags from actual reviews in the DB
-    const tagCounts: Record<string, number> = {}
-    reviews.forEach((rev: any) => {
-      // Extract hashtags from the comment if they exist
-      if (rev.comment) {
-        const hashtags = rev.comment.match(/#[\wÀ-ÿ]+/g) || []
-        hashtags.forEach((tag: string) => {
-          const formattedTag = tag.charAt(0) === '#' ? tag : '#' + tag
-          tagCounts[formattedTag] = (tagCounts[formattedTag] || 0) + 1
-        })
-      }
-      
-      // Also turn the book category/genre into a tag
-      if (rev.book?.genre) {
-        const genreTag = '#' + rev.book.genre.replace(/\s+/g, '')
-        tagCounts[genreTag] = (tagCounts[genreTag] || 0) + 1
-      } else if (rev.book?.title) {
-        // Fallback to book title as hashtag
-        const titleTag = '#' + rev.book.title.replace(/[^a-zA-Z0-9À-ÿ]/g, '')
-        tagCounts[titleTag] = (tagCounts[titleTag] || 0) + 1
-      }
-    })
-
-    const sortedTags = Object.entries(tagCounts)
-      .map(([tag, count]) => ({ tag, postsCount: String(count) }))
-      .sort((a, b) => Number(b.postsCount) - Number(a.postsCount))
-      .slice(0, 4)
-
-    if (sortedTags.length > 0) {
-      trending.value = sortedTags
-    } else {
-      trending.value = [
-        { tag: '#Duna', postsCount: '0' },
-        { tag: '#Fantasia', postsCount: '0' },
-        { tag: '#Leitura', postsCount: '0' }
-      ]
-    }
-  } catch (err) {
-    console.error('Erro ao carregar avaliações:', err)
+    const res = await reviewsApi.list({ following: activeTab.value === 'seguindo', limit: 50 })
+    reviews.value = res.data || []
+  } catch (error) {
+    reviews.value = []
+    errorMessage.value = getApiErrorMessage(error, 'Não foi possível carregar o feed.')
   } finally {
     loading.value = false
   }
 }
 
-const fetchUsersToFollow = async () => {
-  loadingUsers.value = true
+const fetchPeople = async () => {
+  loadingPeople.value = true
   try {
-    const [usersRes, followingRes] = await Promise.all([
-      api.get('/users'),
-      api.get('/following')
-    ])
-    
-    const allUsers = usersRes.data || []
-    const followingList = followingRes.data || []
-    const followingIds = followingList.map((f: any) => f.followingId)
-    
-    // Filter out current user
-    const otherUsers = allUsers.filter((u: any) => u.id !== currentUserId.value)
-    
-    usersToFollow.value = otherUsers.map((u: any) => {
-      const isFollowing = followingIds.includes(u.id)
-      return {
-        id: u.id,
-        name: u.name,
-        desc: u.bio || 'Leitor no Readex',
-        following: isFollowing
-      }
-    })
-  } catch (err) {
-    console.error('Erro ao carregar usuários para seguir:', err)
+    const [usersRes, followingRes] = await Promise.all([usersApi.list(), usersApi.following()])
+    const followingIds = new Set((followingRes.data || []).map((edge) => edge.followingId))
+    people.value = (usersRes.data || [])
+      .filter((user) => user.id !== currentUserId.value)
+      .map((user) => ({ ...user, following: followingIds.has(user.id), pending: false }))
+  } catch {
+    people.value = []
   } finally {
-    loadingUsers.value = false
+    loadingPeople.value = false
   }
 }
 
-const trending = ref<any[]>([
-  { tag: '#Duna', postsCount: '0' },
-  { tag: '#Fantasia', postsCount: '0' },
-  { tag: '#Leitura', postsCount: '0' }
-])
+const selectTab = (tab: FeedTab) => {
+  if (activeTab.value === tab) return
+  activeTab.value = tab
+  fetchReviews()
+}
 
-const toggleFollow = async (userId: string) => {
-  const user = usersToFollow.value.find(u => u.id === userId)
-  if (!user) return
-
-  const originalState = user.following
-  user.following = !user.following
-
+const toggleFollow = async (person: (typeof people.value)[number]) => {
+  if (person.pending) return
+  const previous = person.following
+  person.following = !previous
+  person.pending = true
   try {
-    if (user.following) {
-      await api.post(`/users/${userId}/follow`)
-    } else {
-      await api.delete(`/users/${userId}/unfollow`)
+    if (person.following) await usersApi.follow(person.id)
+    else await usersApi.unfollow(person.id)
+    if (activeTab.value === 'seguindo') fetchReviews()
+  } catch (error) {
+    person.following = previous
+    toast.error(getApiErrorMessage(error, 'Não foi possível atualizar quem você segue.'))
+  } finally {
+    person.pending = false
+  }
+}
+
+const toggleLike = async (review: Review, event: MouseEvent) => {
+  const icon = (event.currentTarget as HTMLElement | null)?.querySelector('svg')
+  const liked = isLiked(review)
+  const likes = review.likes ?? []
+  review.likes = liked ? likes.filter((like) => like.userId !== currentUserId.value) : [...likes, { userId: currentUserId.value }]
+  if (!liked) pop(icon)
+  try {
+    const res = await reviewsApi.toggleLike(review.id)
+    if (res.data.liked !== !liked) {
+      review.likes = res.data.liked ? [...(review.likes ?? []), { userId: currentUserId.value }] : (review.likes ?? []).filter((like) => like.userId !== currentUserId.value)
     }
-  } catch (err) {
-    console.error('Erro ao seguir/unfollow:', err)
-    user.following = originalState
+  } catch (error) {
+    review.likes = likes
+    toast.error(getApiErrorMessage(error, 'Não foi possível curtir agora.'))
   }
 }
 
-const toggleLike = async (postId: string) => {
-  const post = posts.value.find(p => p.id === postId)
-  if (!post) return
-
-  const originallyLiked = post.isLiked
-  post.isLiked = !post.isLiked
-  post.likes = post.isLiked ? post.likes + 1 : post.likes - 1
-
+const share = async (review: Review) => {
+  const url = `${window.location.origin}/livro/${review.bookId}`
+  const text = `${review.user?.name || 'Um leitor'} avaliou “${review.book?.title ?? 'um livro'}” com ${review.rating}/5 no Readex.`
   try {
-    const res = await api.post(`/reviews/${postId}/like`)
-    post.isLiked = res.data.liked
-  } catch (err) {
-    console.error('Erro ao curtir resenha:', err)
-    post.isLiked = originallyLiked
-    post.likes = post.isLiked ? post.likes + 1 : post.likes - 1
+    if (navigator.share) {
+      await navigator.share({ title: 'Readex', text, url })
+      return
+    }
+    await navigator.clipboard.writeText(`${text} ${url}`)
+    toast.success('Link copiado para a área de transferência.')
+  } catch {
+    return
   }
 }
 
 onMounted(() => {
   fetchReviews()
-  fetchUsersToFollow()
+  fetchPeople()
 })
 </script>
 
 <template>
-  <div class="select-none font-poppins text-[#13213C] pb-6">
+  <div>
+    <PageHeader title="Comunidade" subtitle="Veja o que outros leitores estão compartilhando." />
 
-    
-    
-    
-    <div class="hidden lg:block space-y-6">
-      
-      
-      <div class="flex items-center justify-between pb-3 border-b border-[#B06E02]/10 mb-6">
-        <div class="flex flex-col gap-1">
-          <h1 class="text-3xl font-bold text-[#13213C]">Comunidade</h1>
-          <p class="text-xs text-gray-400 font-semibold">Veja o que outros leitores estão compartilhando</p>
-        </div>
-        
-        <div class="flex items-center gap-3 text-[#FCAE1E]">
-          <button class="p-2 hover:bg-[#FFF5CD]/50 rounded-xl transition cursor-pointer">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-          </button>
-          <button class="p-2 hover:bg-[#FFF5CD]/50 rounded-xl transition cursor-pointer">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      
-      <div class="flex flex-wrap gap-2.5 mb-6">
-        <button 
-          v-for="tab in tabs" 
-          :key="tab"
-          @click="activeTab = tab"
-          class="text-xs font-bold px-4 py-2.5 rounded-full transition cursor-pointer"
-          :class="activeTab === tab ? 'bg-[#13213C] text-white' : 'bg-[#E5ECF6] text-[#13213C] hover:bg-[#E5ECF6]/85'"
-        >
-          {{ tab }}
-        </button>
-      </div>
-
-      
-      <div class="grid grid-cols-3 gap-8">
-        
-        
-        <div class="col-span-2 space-y-6">
-          <!-- Loading State -->
-          <div v-if="loading" class="min-h-[40vh] flex flex-col items-center justify-center space-y-3 bg-white border border-[#B06E02]/10 rounded-2xl p-8 shadow-xs">
-            <svg class="animate-spin h-8 w-8 text-[#E09A1C]" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <span class="text-xs text-gray-400 font-bold uppercase tracking-wider animate-pulse">Carregando feed de resenhas...</span>
-          </div>
-
-          <template v-else>
-            <!-- Empty state for community reviews -->
-            <div v-if="posts.length === 0" class="text-center py-12 text-gray-400 text-sm font-semibold border-2 border-dashed border-[#B06E02]/15 rounded-2xl bg-[#FFFBEA]/30">
-              Nenhuma resenha foi publicada na comunidade ainda.
-            </div>
-            
-            <div 
-              v-else
-              v-for="post in posts" 
-              :key="post.id"
-              class="bg-white border border-[#B06E02]/10 p-6 rounded-2xl shadow-xs space-y-4 hover:shadow-[0_4px_16px_rgba(176,110,2,0.02)] transition"
-            >
-              
-              <div class="flex items-center gap-3">
-                
-                <div class="w-10 h-10 rounded-full bg-[#13213C] flex items-center justify-center font-bold text-white shadow-sm uppercase">
-                  {{ post.user.name.charAt(0) }}
-                </div>
-                <div>
-                  <h3 class="text-sm font-bold text-[#13213C]">{{ post.user.name }}</h3>
-                  <span class="text-[10px] text-gray-400 font-semibold block mt-0.5">{{ post.user.time }}</span>
-                </div>
-              </div>
-
-              
-              <p class="text-xs lg:text-sm text-gray-400/90 font-medium leading-relaxed">
-                {{ post.text }}
-              </p>
-
-              
-              <span class="block text-xs font-bold text-[#B06E02]">{{ post.book }}</span>
-
-              
-              <div class="h-px bg-[#B06E02]/10 my-3"></div>
-
-              
-              <div class="flex items-center gap-6 text-xs text-gray-400 font-bold select-none">
-                
-                <button 
-                  @click="toggleLike(post.id)"
-                  class="flex items-center gap-1.5 transition cursor-pointer focus:outline-none"
-                  :class="post.isLiked ? 'text-[#E04B6E]' : 'hover:text-[#E04B6E]'"
-                >
-                  <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                  </svg>
-                  <span>{{ post.likes }}</span>
-                </button>
-
-                
-                <button 
-                  class="flex items-center gap-1.5 transition cursor-pointer hover:text-[#FCAE1E]"
-                >
-                  <svg class="w-4 h-4 fill-none stroke-currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                  </svg>
-                  <span>{{ post.comments }}</span>
-                </button>
-
-                
-                <button 
-                  class="flex items-center gap-1.5 transition cursor-pointer hover:text-[#B06E02]"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 10.742l1.99 1.99a3 3 0 004.243 0l1.99-1.99a3 3 0 000-4.243l-1.99-1.99a3 3 0 00-4.243 0l-1.99 1.99a3 3 0 000 4.243z" />
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21V12" />
-                  </svg>
-                  <span>Compartilhar</span>
-                </button>
-              </div>
-            </div>
-          </template>
-        </div>
-
-        
-        <div class="col-span-1 space-y-6">
-          
-          
-          <div class="bg-white border border-[#B06E02]/10 p-5 rounded-2xl shadow-xs space-y-4">
-            <h2 class="text-xs font-bold text-[#806602] uppercase tracking-widest">Em alta</h2>
-            
-            <div class="space-y-4">
-              <div 
-                v-for="item in trending" 
-                :key="item.tag"
-                class="flex flex-col gap-0.5"
-              >
-                <span class="text-xs font-bold text-[#13213C] hover:text-[#B06E02] transition cursor-pointer">
-                  {{ item.tag }}
-                </span>
-                <span class="text-[9px] text-gray-400 font-semibold leading-none">{{ item.postsCount }} posts</span>
-              </div>
-            </div>
-          </div>
-
-          
-          <div class="bg-white border border-[#B06E02]/10 p-5 rounded-2xl shadow-xs space-y-4">
-            <h2 class="text-xs font-bold text-[#806602] uppercase tracking-widest">Pessoas para seguir</h2>
-            
-            <div v-if="usersToFollow.length === 0" class="text-center py-4 text-xs font-semibold text-gray-400">
-              Nenhum outro leitor cadastrado no momento.
-            </div>
-            <div v-else class="space-y-4.5">
-              <div 
-                v-for="user in usersToFollow" 
-                :key="user.id"
-                class="flex items-center justify-between gap-3"
-              >
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <div class="w-8 h-8 rounded-full bg-[#13213C] flex-shrink-0"></div>
-                  <div class="min-w-0">
-                    <span class="block text-xs font-bold text-[#13213C] truncate leading-tight">{{ user.name }}</span>
-                    <span class="text-[9px] text-gray-400 font-semibold block truncate mt-0.5 leading-none">{{ user.desc }}</span>
-                  </div>
-                </div>
-                
-                <button 
-                  @click="toggleFollow(user.id)"
-                  class="bg-[#13213C] text-white hover:bg-[#13213C]/95 font-bold text-[9px] px-3.5 py-1.5 rounded-lg transition cursor-pointer select-none leading-none"
-                  :class="user.following ? 'bg-gray-100 text-gray-400 hover:bg-gray-200' : ''"
-                >
-                  {{ user.following ? 'Seguindo' : 'Seguir' }}
-                </button>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </div>
-    </div>
-
-    
-    
-    
-    <div class="lg:hidden flex flex-col space-y-4">
-      
-      
-      <div class="sticky top-0 z-40 bg-[#FFFDF3] px-6 py-4 border-b border-[#B06E02]/10 -mx-6 -mt-6 md:-mx-8 md:-mt-8 mb-4 flex items-center select-none shadow-xs">
-        <span class="text-xl font-bold text-[#13213C]">Comunidade</span>
-      </div>
-
-      
-      <div class="flex overflow-x-auto gap-2.5 pb-2 scrollbar-none select-none mb-1 max-w-full">
-        <button 
-          v-for="tab in tabs" 
-          :key="tab + '-mobile'"
-          @click="activeTab = tab"
-          class="text-xs font-bold px-4 py-2.5 rounded-full transition cursor-pointer flex-shrink-0"
-          :class="activeTab === tab ? 'bg-[#13213C] text-white' : 'bg-[#E5ECF6] text-[#13213C]'"
-        >
-          {{ tab }}
-        </button>
-      </div>
-
-      
-      <div class="space-y-4 pb-6">
-        <!-- Loading State Mobile -->
-        <div v-if="loading" class="space-y-4 py-8 flex flex-col items-center justify-center bg-white border border-[#B06E02]/10 rounded-2xl shadow-xs">
-          <svg class="animate-spin h-6 w-6 text-[#E09A1C]" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Carregando resenhas...</span>
-        </div>
-
-        <template v-else>
-          <!-- Empty State Mobile -->
-          <div v-if="posts.length === 0" class="text-center py-8 text-gray-400 text-xs font-semibold border-2 border-dashed border-[#B06E02]/15 rounded-2xl bg-[#FFFBEA]/30">
-            Nenhuma resenha foi publicada na comunidade ainda.
-          </div>
-          
-          <div 
-            v-else
-            v-for="post in posts" 
-            :key="post.id + '-mobile'"
-            class="bg-white border border-[#B06E02]/10 p-5 rounded-2xl shadow-xs space-y-3 relative"
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-3">
+      <section class="space-y-4 lg:col-span-2" aria-live="polite">
+        <div class="flex gap-2" role="tablist" aria-label="Filtrar feed">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.id"
+            class="chip"
+            :class="activeTab === tab.id ? 'chip-active' : ''"
+            @click="selectTab(tab.id)"
           >
-            <!-- Header do Post -->
+            {{ tab.name }}
+          </button>
+        </div>
+
+        <div v-if="loading" class="space-y-4" aria-busy="true">
+          <div v-for="n in 3" :key="n" class="card space-y-3 p-5">
             <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-full bg-[#13213C] flex items-center justify-center font-bold text-white shadow-sm uppercase">
-                {{ post.user.name.charAt(0) }}
-              </div>
-              <div>
-                <h3 class="text-xs font-bold text-[#13213C] leading-snug">{{ post.user.name }}</h3>
-                <span class="text-[9px] text-gray-400 font-semibold block mt-0.5">{{ post.user.time }}</span>
-              </div>
+              <div class="skeleton h-10 w-10 rounded-full"></div>
+              <div class="space-y-1.5"><div class="skeleton h-4 w-32"></div><div class="skeleton h-3 w-16"></div></div>
             </div>
+            <div class="skeleton h-4 w-full"></div>
+            <div class="skeleton h-4 w-5/6"></div>
+            <div class="skeleton h-12 w-56"></div>
+          </div>
+        </div>
 
-            <!-- Texto da Resenha -->
-            <p class="text-xs text-gray-400/90 font-medium leading-relaxed">
-              {{ post.text }}
-            </p>
+        <EmptyState v-else-if="errorMessage" title="O feed não carregou." :description="errorMessage" :image="mascotCommunity">
+          <button type="button" class="btn btn-primary btn-sm" @click="fetchReviews">Tentar novamente</button>
+        </EmptyState>
 
-            <!-- Livro Resenhado -->
-            <span class="block text-[11px] font-bold text-[#B06E02] mt-1">{{ post.book }}</span>
+        <EmptyState
+          v-else-if="reviews.length === 0"
+          :title="activeTab === 'seguindo' ? 'Ninguém que você segue publicou resenhas ainda.' : 'Nenhuma resenha foi publicada na comunidade.'"
+          :description="activeTab === 'seguindo' ? 'Siga mais leitores ou volte para “Todos”.' : 'Que tal ser a primeira pessoa a resenhar um livro?'"
+          :image="mascotCommunity"
+        >
+          <RouterLink to="/estante" class="btn btn-primary btn-sm">Ir para a estante</RouterLink>
+        </EmptyState>
 
-            <!-- Ações -->
-            <div class="flex justify-end items-center gap-4 text-xs select-none mt-2.5 pt-1">
-              <!-- Curtir -->
-              <button 
-                @click="toggleLike(post.id)"
-                class="flex items-center gap-1.5 font-bold transition cursor-pointer focus:outline-none"
-                :class="post.isLiked ? 'text-[#E04B6E]' : 'text-gray-400 hover:text-[#E04B6E]'"
-              >
-                <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                </svg>
-                <span>{{ post.likes }}</span>
-              </button>
+        <article v-for="(review, index) in reviews" v-else :key="review.id" v-reveal="Math.min(index, 6)" class="card space-y-4 p-5">
+          <div class="flex items-center gap-3">
+            <RouterLink :to="review.userId === currentUserId ? '/perfil' : `/leitores/${review.userId}`" class="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <UserAvatar :src="review.user?.avatarUrl" :name="review.user?.name || 'Leitor'" size-class="h-10 w-10" />
+            </RouterLink>
+            <div class="min-w-0 flex-1">
+              <RouterLink :to="review.userId === currentUserId ? '/perfil' : `/leitores/${review.userId}`" class="block truncate text-sm font-bold text-fg hover:text-primary">
+                {{ review.user?.name || 'Leitor' }}
+              </RouterLink>
+              <p class="text-[11px] font-semibold text-fg-muted">{{ formatTime(review.createdAt) }}</p>
+            </div>
+            <StarRating :model-value="review.rating" readonly size="xs" />
+          </div>
 
-              <!-- Comentários -->
-              <button class="flex items-center gap-1.5 text-gray-400 hover:text-[#FCAE1E] font-bold transition cursor-pointer">
-                <svg class="w-4 h-4 fill-none stroke-currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-                <span>{{ post.comments }}</span>
-              </button>
+          <p v-if="review.comment" class="whitespace-pre-line text-sm leading-relaxed text-fg">{{ review.comment }}</p>
+
+          <RouterLink
+            v-if="review.book"
+            :to="`/livro/${review.book.id}`"
+            class="flex items-center gap-3 rounded-xl border border-border bg-surface-2 p-2.5 transition hover:border-primary/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <BookCover :src="review.book.coverUrl" :title="review.book.title" size-class="w-10 h-14" rounded="rounded-md" />
+            <span class="min-w-0">
+              <span class="block truncate text-xs font-bold text-fg">{{ review.book.title }}</span>
+              <span class="block truncate text-[11px] font-semibold text-fg-muted">{{ review.book.author }}</span>
+            </span>
+          </RouterLink>
+
+          <div class="flex items-center gap-2 border-t border-border pt-3 text-xs font-bold text-fg-muted">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm gap-1.5"
+              :class="isLiked(review) ? '!text-danger' : ''"
+              :aria-pressed="isLiked(review)"
+              :aria-label="isLiked(review) ? 'Descurtir resenha' : 'Curtir resenha'"
+              @click="toggleLike(review, $event)"
+            >
+              <AppIcon :name="isLiked(review) ? 'heart-filled' : 'heart'" class="h-4 w-4" />
+              {{ (review.likes ?? []).length }}
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm gap-1.5" @click="share(review)">
+              <AppIcon name="share" class="h-4 w-4" />
+              Compartilhar
+            </button>
+            <RouterLink v-if="review.userId === currentUserId" :to="`/livro/${review.bookId}/resenha`" class="btn btn-ghost btn-sm ml-auto gap-1.5">
+              <AppIcon name="pencil" class="h-4 w-4" />
+              Editar
+            </RouterLink>
+          </div>
+        </article>
+      </section>
+
+      <aside class="space-y-6">
+        <section v-if="trendingBooks.length" class="card space-y-3 p-5" aria-labelledby="trending-title">
+          <h2 id="trending-title" class="section-title">Mais resenhados</h2>
+          <ul class="space-y-3">
+            <li v-for="book in trendingBooks" :key="book.id">
+              <RouterLink :to="`/livro/${book.id}`" class="flex items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <BookCover :src="book.coverUrl" :title="book.title" size-class="w-10 h-14" rounded="rounded-md" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-xs font-bold text-fg hover:text-primary">{{ book.title }}</span>
+                  <span class="block text-[11px] font-semibold text-fg-muted">{{ book.count }} {{ book.count === 1 ? 'resenha' : 'resenhas' }}</span>
+                </span>
+              </RouterLink>
+            </li>
+          </ul>
+        </section>
+
+        <section class="card space-y-4 p-5" aria-labelledby="people-title">
+          <h2 id="people-title" class="section-title">Leitores para seguir</h2>
+
+          <div v-if="loadingPeople" class="space-y-3" aria-busy="true">
+            <div v-for="n in 3" :key="n" class="flex items-center gap-3">
+              <div class="skeleton h-9 w-9 rounded-full"></div>
+              <div class="flex-1 space-y-1.5"><div class="skeleton h-3.5 w-24"></div><div class="skeleton h-3 w-32"></div></div>
             </div>
           </div>
-        </template>
-      </div>
 
+          <p v-else-if="people.length === 0" class="text-xs font-medium text-fg-muted">Nenhum outro leitor cadastrado por enquanto.</p>
+
+          <ul v-else class="space-y-3">
+            <li v-for="person in people" :key="person.id" class="flex items-center gap-3">
+              <RouterLink :to="`/leitores/${person.id}`" class="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <UserAvatar :src="person.avatarUrl" :name="person.name" size-class="h-9 w-9" />
+              </RouterLink>
+              <div class="min-w-0 flex-1">
+                <RouterLink :to="`/leitores/${person.id}`" class="block truncate text-xs font-bold text-fg hover:text-primary">{{ person.name }}</RouterLink>
+                <p class="truncate text-[11px] font-semibold text-fg-muted">{{ person.handle ? `@${person.handle}` : person.bio || 'Leitor no Readex' }}</p>
+              </div>
+              <button
+                type="button"
+                :disabled="person.pending"
+                class="btn btn-sm"
+                :class="person.following ? 'btn-secondary' : 'btn-primary'"
+                :aria-pressed="person.following"
+                @click="toggleFollow(person)"
+              >
+                {{ person.following ? 'Seguindo' : 'Seguir' }}
+              </button>
+            </li>
+          </ul>
+        </section>
+      </aside>
     </div>
-
   </div>
 </template>
-
-<style scoped>
-
-.scrollbar-none::-webkit-scrollbar {
-  display: none;
-}
-
-.scrollbar-none {
-  -ms-overflow-style: none;  
-  scrollbar-width: none;  
-}
-</style>

@@ -1,71 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { FollowController } from "../controllers/follow.controller.js";
+import { authenticate } from "../plugins/authenticate.js";
 
 export async function followRoutes(app: FastifyInstance) {
   const followController = new FollowController();
 
-  app.post(
-    "/users/:id/follow",
-    {
-      onRequest: async (request, reply) => {
-        try {
-          await request.jwtVerify();
-        } catch {
-          return reply
-            .status(401)
-            .send({ error: "Não autorizado. Token inválido ou ausente." });
-        }
-      },
-    },
-    followController.follow
-  );
-
-  app.delete(
-    "/users/:id/unfollow",
-    {
-      onRequest: async (request, reply) => {
-        try {
-          await request.jwtVerify();
-        } catch {
-          return reply
-            .status(401)
-            .send({ error: "Não autorizado. Token inválido ou ausente." });
-        }
-      },
-    },
-    followController.unfollow
-  );
-
-  app.get(
-    "/followers",
-    {
-      onRequest: async (request, reply) => {
-        try {
-          await request.jwtVerify();
-        } catch {
-          return reply
-            .status(401)
-            .send({ error: "Não autorizado. Token inválido ou ausente." });
-        }
-      },
-    },
-    followController.getFollowers
-  );
-
-  app.get(
-    "/following",
-    {
-      onRequest: async (request, reply) => {
-        try {
-          await request.jwtVerify();
-        } catch {
-          return reply
-            .status(401)
-            .send({ error: "Não autorizado. Token inválido ou ausente." });
-        }
-      },
-    },
-    followController.getFollowing
-  );
+  app.post<{ Params: { id: string } }>("/users/:id/follow", { onRequest: authenticate }, followController.follow);
+  app.delete<{ Params: { id: string } }>("/users/:id/unfollow", { onRequest: authenticate }, followController.unfollow);
+  app.get("/followers", { onRequest: authenticate }, followController.getFollowers);
+  app.get("/following", { onRequest: authenticate }, followController.getFollowing);
 }
-

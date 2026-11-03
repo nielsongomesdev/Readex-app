@@ -4,39 +4,73 @@ import { fileURLToPath } from 'url'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const projectRoot = join(__dirname, '').replace(/\\/g, '/')
 
+const token = (name) => `rgb(var(--c-${name}) / <alpha-value>)`
+
 export default {
-  content: [
-    `${projectRoot}/index.html`,
-    `${projectRoot}/src/**/*.{vue,js,ts,jsx,tsx}`
-  ],
+  darkMode: 'class',
+  content: [`${projectRoot}/index.html`, `${projectRoot}/src/**/*.{vue,js,ts,jsx,tsx}`],
   theme: {
     extend: {
       colors: {
+        bg: token('bg'),
+        surface: {
+          DEFAULT: token('surface'),
+          2: token('surface-2'),
+          3: token('surface-3'),
+        },
+        border: token('border'),
+        fg: {
+          DEFAULT: token('fg'),
+          muted: token('fg-muted'),
+          subtle: token('fg-subtle'),
+        },
         primary: {
-          light: '#FFF0CC',
-          DEFAULT: '#B06E02',
-          dark: '#794C02',
+          DEFAULT: token('primary'),
+          hover: token('primary-hover'),
+          fg: token('primary-fg'),
         },
-        secondary: {
-          light: '#DCE5F4',
-          DEFAULT: '#13213C',
-          dark: '#0A1426',
+        accent: {
+          DEFAULT: token('accent'),
+          fg: token('accent-fg'),
         },
-        bege: '#E5DED1',
-        neutral: {
-          100: '#13213C',
-          200: '#3C352A',
-          300: '#794C02',
-          400: '#968569',
-          500: '#B4A996',
-          600: '#DCD6C8',
-          700: '#FFFFFF',
-        }
+        hero: {
+          DEFAULT: token('hero'),
+          fg: token('hero-fg'),
+          muted: token('hero-muted'),
+        },
+        ink: {
+          DEFAULT: token('ink'),
+          fg: token('ink-fg'),
+          hover: token('ink-hover'),
+        },
+        gold: token('gold'),
+        danger: {
+          DEFAULT: token('danger'),
+          fg: token('danger-fg'),
+          soft: token('danger-soft'),
+        },
+        success: {
+          DEFAULT: token('success'),
+          soft: token('success-soft'),
+        },
+        warning: token('warning'),
+        ring: token('ring'),
       },
       fontFamily: {
-        sans: ['Poppins', 'sans-serif'],
-        poppins: ['Poppins', 'sans-serif'],
-      }
+        sans: ['Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        poppins: ['Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        pop: 'var(--shadow-pop)',
+        xs: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
+      },
+      borderRadius: {
+        '2.5xl': '1.25rem',
+      },
+      transitionTimingFunction: {
+        smooth: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
     },
   },
   plugins: [],

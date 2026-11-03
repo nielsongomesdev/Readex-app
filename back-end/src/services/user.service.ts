@@ -1,7 +1,52 @@
-import { UserRepository } from "../repositories/user.repository.js";
-import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import { resendClient } from "../lib/resend.js";
+import crypto from "node:crypto";
+import { UserRepository, type CreateUserData } from "../repositories/user.repository.js";
+import { AppError } from "../lib/errors.js";
+import { env } from "../lib/env.js";
+import { sendMail } from "../lib/mailer.js";
+
+const PASSWORD_MIN_LENGTH = 8;
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HANDLE_REGEX = /^[a-z0-9_.]{3,30}$/;
+const AVATAR_URL_REGEX = /^(preset:[a-z0-9-]{1,30}|data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/;
+const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
+}
+const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+export interface UpdateProfileInput {
+  name?: string;
+  handle?: string;
+  bio?: string;
+  avatarUrl?: string;
+  monthlyGoal?: number;
+  favoriteGenres?: string[];
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+export function normalizeHandle(value: string): string {
+  return value.trim().replace(/^@+/, "").toLowerCase();
+}
+
+export function normalizeGenres(values: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const genre = value.trim().replace(/\s+/g, " ");
+    const key = genre.toLowerCase();
+    if (genre.length < 2 || genre.length > 40 || seen.has(key)) continue;
+    seen.add(key);
+    result.push(genre);
+    if (result.length === 10) break;
+  }
+  return result;
+}
 
 export class UserService {
   private userRepository: UserRepository;
@@ -10,64 +55,49 @@ export class UserService {
     this.userRepository = new UserRepository();
   }
 
-  private validateEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
+  private assertValidPassword(password: string) {
+    if (typeof password !== "string" || password.length < PASSWORD_MIN_LENGTH) {
+      throw new AppError(`A senha deve ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`);
+    }
+    if (password.length > 128) {
+      throw new AppError("A senha deve ter no máximo 128 caracteres.");
+    }
   }
 
-  private validatePassword(password: string): boolean {
-    return password.length >= 6;
-  }
+  async createUser(data: CreateUserData) {
+    const name = data.name.trim();
+    const email = data.email.trim().toLowerCase();
 
-  async createUser(data: Prisma.UserCreateInput) {
-    if (!this.validateEmail(data.email)) {
-      throw new Error("E-mail inválido!");
+    if (name.length < 2) {
+      throw new AppError("Informe seu nome.");
     }
 
-    if (!this.validatePassword(data.password)) {
-      throw new Error("A senha deve ter pelo menos 6 caracteres!");
+    if (!EMAIL_REGEX.test(email)) {
+      throw new AppError("E-mail inválido.");
     }
 
-    const userExists = await this.userRepository.findByEmail(data.email);
+    this.assertValidPassword(data.password);
 
+    const userExists = await this.userRepository.findByEmail(email);
     if (userExists) {
-      throw new Error("Este e-mail já está em uso no sistema!");
+      throw new AppError("Este e-mail já está em uso.", 409);
     }
 
-    // const verificationCode = Math.floor(100000 + Math.random() * 900000).toString();
     const hashedPassword = await bcrypt.hash(data.password, 10);
-    const user = await this.userRepository.create({
-      ...data,
-      password: hashedPassword,
-      verificationCode: null,
-      isVerified: true,
-    });
+    const user = await this.userRepository.create({ name, email, password: hashedPassword });
 
-    /*
-    try {
-      await resendClient.emails.send({
-        from: 'onboarding@resend.dev',
-        to: user.email,
-        subject: 'Código de Verificação - Readex',
-        html: `<p>Olá, <strong>${user.name}</strong>!</p><p>Seu código de verificação para o Readex é: <strong>${verificationCode}</strong></p>`
-      });
-    } catch (emailError) {
-      console.error("Erro ao enviar e-mail via Resend:", emailError);
-    }
-    */
-
-    return user;
+    return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
   }
 
   async verifyUser(email: string, code: string) {
-    const user = await this.userRepository.findByEmail(email);
+    const user = await this.userRepository.findByEmail(email.trim().toLowerCase());
 
     if (!user) {
-      throw new Error("Usuário não encontrado!");
+      throw new AppError("Usuário não encontrado.", 404);
     }
 
-    if (user.verificationCode !== code) {
-      throw new Error("Código de verificação incorreto!");
+    if (!user.verificationCode || user.verificationCode !== code) {
+      throw new AppError("Código de verificação incorreto.");
     }
 
     await this.userRepository.updateVerification(user.id, true, null);
@@ -75,24 +105,148 @@ export class UserService {
   }
 
   async getAllUsers() {
-    const users = await this.userRepository.findAll();
-    return users;
+    return this.userRepository.findAllPublic();
   }
 
-  async login(email: string, passwordString: string) {
-    const user = await this.userRepository.findByEmail(email);
+  async getPublicUser(id: string) {
+    const user = await this.userRepository.findPublicById(id);
+    if (!user) {
+      throw new AppError("Usuário não encontrado.", 404);
+    }
+    const { _count, ...publicFields } = user;
+    return {
+      ...publicFields,
+      followersCount: _count.followers,
+      followingCount: _count.following,
+      reviewsCount: _count.reviews,
+    };
+  }
 
-    if (!user || !user.password) {
-      throw new Error("E-mail ou senha incorretos.");
+  async login(email: string, password: string) {
+    const user = await this.userRepository.findByEmail(email.trim().toLowerCase());
+
+    if (!user) {
+      throw new AppError("E-mail ou senha incorretos.", 401);
     }
 
-    const isValidPassword = await bcrypt.compare(passwordString, user.password);
+    const isValidPassword = await bcrypt.compare(password, user.password);
 
     if (!isValidPassword) {
-      throw new Error("E-mail ou senha incorretos.");
+      throw new AppError("E-mail ou senha incorretos.", 401);
     }
 
     return user;
+  }
+
+  async requestPasswordReset(email: string) {
+    const user = await this.userRepository.findByEmail(email.trim().toLowerCase());
+    if (!user) return;
+
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+    await this.userRepository.setPasswordResetToken(user.id, hashToken(token), expiresAt);
+
+    const resetUrl = `${env.appUrl}/reset-password?token=${token}`;
+
+    if (!env.isProduction) {
+      console.info(`[auth] Link de redefinição de senha para ${user.email}: ${resetUrl}`);
+    }
+
+    await sendMail({
+      to: user.email,
+      subject: "Redefinição de senha - Readex",
+      html: `
+        <p>Olá, <strong>${escapeHtml(user.name)}</strong>!</p>
+        <p>Recebemos um pedido para redefinir a senha da sua conta no Readex.</p>
+        <p><a href="${resetUrl}">Clique aqui para criar uma nova senha</a>. O link vale por 1 hora.</p>
+        <p>Se você não fez este pedido, ignore este e-mail.</p>
+      `,
+    });
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    this.assertValidPassword(newPassword);
+
+    const user = await this.userRepository.findByPasswordResetToken(hashToken(token));
+    if (!user || !user.passwordResetExpiresAt || user.passwordResetExpiresAt < new Date()) {
+      throw new AppError("Link de redefinição inválido ou expirado. Solicite um novo.", 400);
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await this.userRepository.updatePassword(user.id, hashedPassword);
+  }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.userRepository.findWithPassword(userId);
+    if (!user) {
+      throw new AppError("Usuário não encontrado.", 404);
+    }
+
+    const matches = await bcrypt.compare(currentPassword, user.password);
+    if (!matches) {
+      throw new AppError("Senha atual incorreta.", 400);
+    }
+
+    this.assertValidPassword(newPassword);
+    if (currentPassword === newPassword) {
+      throw new AppError("A nova senha deve ser diferente da atual.");
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await this.userRepository.updatePassword(userId, hashedPassword);
+  }
+
+  async updateProfile(userId: string, input: UpdateProfileInput) {
+    const data: Parameters<UserRepository["updateProfile"]>[1] = {};
+
+    if (input.name !== undefined) {
+      const name = input.name.trim().replace(/\s+/g, " ");
+      if (name.length < 2) throw new AppError("Informe seu nome.");
+      data.name = name;
+    }
+
+    if (input.handle !== undefined) {
+      const handle = normalizeHandle(input.handle);
+      if (!handle) {
+        data.handle = null;
+      } else {
+        if (!HANDLE_REGEX.test(handle)) {
+          throw new AppError("O nome de usuário deve ter de 3 a 30 caracteres: letras minúsculas, números, ponto ou sublinhado.");
+        }
+        const existing = await this.userRepository.findByHandle(handle);
+        if (existing && existing.id !== userId) {
+          throw new AppError("Este nome de usuário já está em uso.", 409);
+        }
+        data.handle = handle;
+      }
+    }
+
+    if (input.bio !== undefined) {
+      const bio = input.bio.trim();
+      if (bio.length > 280) throw new AppError("A biografia deve ter no máximo 280 caracteres.");
+      data.bio = bio || null;
+    }
+
+    if (input.avatarUrl !== undefined) {
+      const avatarUrl = input.avatarUrl.trim();
+      if (avatarUrl && !AVATAR_URL_REGEX.test(avatarUrl)) {
+        throw new AppError("Foto de perfil inválida. Use uma imagem PNG, JPEG ou WebP.");
+      }
+      data.avatarUrl = avatarUrl || null;
+    }
+
+    if (input.monthlyGoal !== undefined) {
+      if (!Number.isInteger(input.monthlyGoal) || input.monthlyGoal < 1 || input.monthlyGoal > 100) {
+        throw new AppError("A meta mensal deve ser um número entre 1 e 100 livros.");
+      }
+      data.monthlyGoal = input.monthlyGoal;
+    }
+
+    if (input.favoriteGenres !== undefined) {
+      data.favoriteGenres = normalizeGenres(input.favoriteGenres);
+    }
+
+    return this.userRepository.updateProfile(userId, data);
   }
 
   async getDashboard(userId: string) {
@@ -100,54 +254,29 @@ export class UserService {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
-    const totalBooksReadInMonth = await this.userRepository.countReviewsInPeriod(
-      userId,
-      startOfMonth,
-      startOfNextMonth
-    );
-
+    const totalBooksReadInMonth = await this.userRepository.countReviewsInPeriod(userId, startOfMonth, startOfNextMonth);
     const reviews = await this.userRepository.findReviewsInPeriod(userId, startOfMonth, startOfNextMonth);
 
-    
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const monthlyRead = Array.from({ length: daysInMonth }, (_, i) => ({ day: i + 1, count: 0 }));
-    
-    for (const r of reviews) {
-      const d = new Date(r.createdAt).getDate();
-      
-      const targetDay = monthlyRead[d - 1]; 
-      
-      if (targetDay) {
-        targetDay.count += 1;
-      }
+
+    for (const review of reviews) {
+      const day = monthlyRead[new Date(review.createdAt).getDate() - 1];
+      if (day) day.count += 1;
     }
-    
-    
+
     const userBooks = await this.userRepository.findUserBooksWithBook(userId);
-    const assumedTotalPages = 200;
-    
-    const progressList = userBooks.map((ub) => {
-      const pagesRead = ub.pagesRead || 0; 
-      const percent = Math.min(100, Math.round((pagesRead / assumedTotalPages) * 100));
-      
-      return {
-        bookId: ub.book?.id || "id-desconhecido",
-        title: ub.book?.title || "Título Indisponível",
-        author: ub.book?.author || "Autor Desconhecido",
-        pagesRead,
-        percent,
-      };
-    });
-
-    const topBook = progressList.sort((a, b) => b.percent - a.percent)[0] || null;
-
-    
-    const streakDays = 5;
+    const progressList = userBooks.map((userBook) => ({
+      bookId: userBook.book.id,
+      title: userBook.book.title,
+      author: userBook.book.author,
+      status: userBook.status,
+      pagesRead: userBook.pagesRead,
+      updatedAt: userBook.updatedAt,
+    }));
 
     return {
       totalBooksReadInMonth,
-      topBook,
-      streakDays,
       charts: {
         monthlyRead,
         progress: progressList,
@@ -155,11 +284,72 @@ export class UserService {
     };
   }
 
+  async getStats(userId: string) {
+    const [user, userBooks, reviewsCount] = await Promise.all([
+      this.userRepository.findById(userId),
+      this.userRepository.findUserBooksWithBook(userId),
+      this.userRepository.countReviews(userId),
+    ]);
+
+    if (!user) {
+      throw new AppError("Usuário não encontrado.", 404);
+    }
+
+    const now = new Date();
+    const read = userBooks.filter((item) => item.status === "Lido");
+    const reading = userBooks.filter((item) => item.status === "Lendo");
+    const wantToRead = userBooks.filter((item) => item.status === "Quero Ler");
+
+    const sameMonth = (date: Date, reference: Date) =>
+      date.getFullYear() === reference.getFullYear() && date.getMonth() === reference.getMonth();
+
+    const readByMonth = Array.from({ length: 6 }, (_, index) => {
+      const reference = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
+      const month = `${reference.getFullYear()}-${String(reference.getMonth() + 1).padStart(2, "0")}`;
+      return {
+        month,
+        label: MONTH_LABELS[reference.getMonth()] ?? "",
+        count: read.filter((item) => sameMonth(new Date(item.updatedAt), reference)).length,
+      };
+    });
+
+    const current = reading[0];
+
+    return {
+      booksRead: read.length,
+      booksReading: reading.length,
+      wantToRead: wantToRead.length,
+      pagesRead: userBooks.reduce((sum, item) => sum + item.pagesRead, 0),
+      reviewsCount,
+      readThisMonth: read.filter((item) => sameMonth(new Date(item.updatedAt), now)).length,
+      monthlyGoal: user.monthlyGoal,
+      readByMonth,
+      currentlyReading: current
+        ? {
+            bookId: current.book.id,
+            title: current.book.title,
+            author: current.book.author,
+            coverUrl: current.book.coverUrl,
+            pagesRead: current.pagesRead,
+            pageCount: current.book.pageCount,
+          }
+        : null,
+    };
+  }
+
   async getUserProfile(userId: string) {
     const user = await this.userRepository.findById(userId);
     if (!user) {
-      throw new Error("Usuário não encontrado!");
+      throw new AppError("Usuário não encontrado.", 404);
     }
     return user;
+  }
+
+  async deleteAccount(userId: string) {
+    const user = await this.userRepository.findById(userId);
+    if (!user) {
+      throw new AppError("Usuário não encontrado.", 404);
+    }
+    await this.userRepository.deleteWithRelations(userId);
   }
 }
