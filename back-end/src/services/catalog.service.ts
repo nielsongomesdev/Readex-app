@@ -273,17 +273,34 @@ export async function searchCatalog(query: string, maxResults = 20): Promise<Vol
   return result;
 }
 
+async function storedGutenbergVolume(id: string): Promise<Volume | null> {
+  const [book, text] = await Promise.all([
+    prisma.book.findUnique({ where: { id } }),
+    prisma.readingText.findUnique({ where: { bookId: id }, select: { title: true, pageCount: true } }),
+  ]);
+  if (!book && !text) return null;
+
+  const info: VolumeInfo = { title: book?.title ?? text?.title ?? "Título desconhecido" };
+  if (book?.author) info.authors = [book.author];
+  if (book?.description) info.description = book.description;
+  if (book?.coverUrl?.startsWith("https://")) info.imageLinks = { thumbnail: book.coverUrl };
+  if (book?.categories.length) info.categories = book.categories;
+  if (book?.publishedYear) info.publishedDate = String(book.publishedYear);
+  const pageCount = text?.pageCount ?? book?.pageCount;
+  if (pageCount) info.pageCount = pageCount;
+  return book ? { id, source: "gutenberg", volumeInfo: info } : null;
+}
+
 async function volumeFromGutenberg(id: string, gutenbergId: number): Promise<Volume> {
-  try {
-    const book = await getGutendexBook(gutenbergId);
-    if (!book) throw new AppError("Livro não encontrado no acervo de domínio público.", 404);
-    return gutenbergVolume(book);
-  } catch (error) {
-    if (error instanceof AppError && error.statusCode === 404) throw error;
-    const stored = await volumeFromDatabase(id);
-    if (stored) return stored;
-    throw error;
-  }
+  const stored = await storedGutenbergVolume(id);
+  if (stored) return stored;
+
+  const book = await getGutendexBook(gutenbergId);
+  if (!book) throw new AppError("Livro não encontrado no acervo de domínio público.", 404);
+  const volume = gutenbergVolume(book);
+  const text = await prisma.readingText.findUnique({ where: { bookId: id }, select: { pageCount: true } });
+  if (text) volume.volumeInfo.pageCount = text.pageCount;
+  return volume;
 }
 
 export async function getCatalogVolume(id: string): Promise<Volume> {

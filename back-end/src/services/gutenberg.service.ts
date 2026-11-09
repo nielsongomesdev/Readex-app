@@ -118,15 +118,33 @@ export async function searchGutendex(query: string, limit = 10): Promise<Gutende
   return (page?.results ?? []).slice(0, limit);
 }
 
+const KNOWN_BOOKS_LIMIT = 2000;
+const knownBooks = new Map<number, GutendexBook>();
+
+function rememberBooks(books: GutendexBook[]) {
+  for (const book of books) {
+    if (knownBooks.size >= KNOWN_BOOKS_LIMIT) {
+      const oldest = knownBooks.keys().next().value;
+      if (oldest !== undefined) knownBooks.delete(oldest);
+    }
+    knownBooks.set(book.id, book);
+  }
+}
+
 export async function getGutendexBook(id: number): Promise<GutendexBook | null> {
-  return fetchGutendex<GutendexBook>(`${GUTENDEX_BASE}/${id}`);
+  const known = knownBooks.get(id);
+  if (known) return known;
+  const book = await fetchGutendex<GutendexBook>(`${GUTENDEX_BASE}/${id}/`, { attempts: 1, timeout: SEARCH_TIMEOUT_MS });
+  if (book) rememberBooks([book]);
+  return book;
 }
 
 export async function listPopularGutendex(language: string, page: number, topic?: string): Promise<PopularPage> {
   const params: Record<string, string> = { languages: language, sort: "popular", page: String(page) };
   if (topic) params.topic = topic;
-  const result = await fetchGutendex<GutendexPage>(gutendexUrl(params));
+  const result = await fetchGutendex<GutendexPage>(gutendexUrl(params), { timeout: SEARCH_TIMEOUT_MS });
   if (!result) return { books: [], hasMore: false };
+  rememberBooks(result.results);
   return { books: result.results, hasMore: Boolean(result.next) };
 }
 

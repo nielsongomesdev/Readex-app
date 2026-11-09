@@ -93,7 +93,7 @@ O Readex nunca mostra conteúdo protegido por direitos autorais. Para cada livro
 - **Amostra oficial** para livros comerciais: a API devolve os ISBNs conhecidos do livro (Google Books ou Open Library) e o front abre o visualizador embutido do próprio Google (`https://www.google.com/books/jsapi.js`), que só aceita ISBN, OCLC ou LCCN e mostra apenas as páginas liberadas pela editora. Sem ISBN conhecido ou sem amostra liberada, fica o link para a ficha no Google Books.
 - **Só registro de progresso** para o restante (por exemplo, títulos vindos do Open Library sem versão em domínio público), com link para a ficha externa.
 
-A busca "tem texto ou não" fica em `ReadingLookup`: resultados positivos não expiram e negativos são refeitos depois de 7 dias. A biblioteca aberta (`/reading/library`) lista os clássicos mais baixados em português ou inglês, filtrando dicionários, bíblias, gramáticas e periódicos, com cache de 24 h em memória.
+Livros de domínio público já salvos (`Book` e `ReadingText`) são servidos direto do banco, e os itens da biblioteca aberta ficam em memória, então abrir um clássico não depende do Gutendex estar rápido; só um livro nunca visto consulta o Gutendex, com timeout de 8 s. A busca "tem texto ou não" fica em `ReadingLookup`: resultados positivos não expiram e negativos são refeitos depois de 7 dias. A biblioteca aberta (`/reading/library`) lista os clássicos mais baixados em português ou inglês, filtrando dicionários, bíblias, gramáticas e periódicos, com cache de 24 h em memória.
 
 ## 🚀 Como rodar localmente
 
@@ -150,7 +150,7 @@ As cores vivem em tokens semânticos (`front-end/src/assets/main.css`, blocos `:
 
 ## ☁️ Deploy
 
-- **Render (API):** configure as mesmas variáveis do `.env` no painel do serviço. O Render define `PORT` automaticamente. Build: `npm install` (o `postinstall` gera o Prisma Client). Start: `npm run migrate && npm run start`. Em produção, `JWT_SECRET` precisa ter pelo menos 32 caracteres e `TRUST_PROXY` fica ativo por padrão, para que o rate limit enxergue o IP real de cada cliente atrás do proxy do Render.
+- **Render (API):** configure as mesmas variáveis do `.env` no painel do serviço. O Render define `PORT` automaticamente. Build: `npm install` (o `postinstall` gera o Prisma Client). Start: `npm run migrate && npm run start`. Defina `NODE_ENV=production`: `tsx` e `prisma` ficam em `dependencies`, então o `npm install` de produção (que pula `devDependencies`) já traz o necessário para migrar e iniciar. Em produção, `JWT_SECRET` precisa ter pelo menos 32 caracteres e `TRUST_PROXY` fica ativo por padrão, para que o rate limit enxergue o IP real de cada cliente atrás do proxy do Render.
 - **Vercel (front):** defina `VITE_API_URL` com a URL pública da API e `VITE_GOOGLE_CLIENT_ID` para o login com Google (ou `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` na alternativa via Supabase). O `front-end/vercel.json` redireciona todas as rotas para o `index.html` e envia cabeçalhos de segurança (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
 - Adicione a URL pública do front em `CORS_ORIGINS` e em `APP_URL` na API.
 
