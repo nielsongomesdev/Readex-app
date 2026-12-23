@@ -1,5 +1,6 @@
 import { AppError } from "../lib/errors.js";
 import type { Volume } from "./catalog.service.js";
+import { snapshotBook, snapshotPopular, snapshotSearch } from "./gutenberg-snapshot.js";
 
 export const GUTENBERG_ID = /^PG(\d{1,8})$/;
 const GUTENDEX_BASE = "https://gutendex.com/books";
@@ -39,15 +40,18 @@ export interface GutendexBook {
   formats: Record<string, string>;
 }
 
-interface GutendexPage {
+export interface GutendexPage {
   count: number;
   next: string | null;
   results: GutendexBook[];
 }
 
+export type CatalogSource = "live" | "snapshot";
+
 export interface PopularPage {
   books: GutendexBook[];
   hasMore: boolean;
+  source: CatalogSource;
 }
 
 export function parseGutenbergId(bookId: string): number | null {
@@ -72,8 +76,7 @@ function unavailable(): AppError {
   return new AppError(UNAVAILABLE_MESSAGE, 503);
 }
 
-const SEARCH_TIMEOUT_MS = 8000;
-const MAX_ATTEMPTS = 2;
+const GUTENDEX_TIMEOUT_MS = 8000;
 
 async function fetchWithTimeout(url: string, timeout = REQUEST_TIMEOUT_MS): Promise<Response> {
   try {
@@ -86,25 +89,14 @@ async function fetchWithTimeout(url: string, timeout = REQUEST_TIMEOUT_MS): Prom
   }
 }
 
-async function readJson<T>(url: string, timeout: number): Promise<T | null> {
-  const response = await fetchWithTimeout(url, timeout);
+async function fetchGutendex<T>(url: string): Promise<T | null> {
+  const response = await fetchWithTimeout(url, GUTENDEX_TIMEOUT_MS);
   if (response.status === 404) return null;
   if (!response.ok) throw unavailable();
-  return JSON.parse(await response.text()) as T;
-}
-
-interface FetchOptions {
-  attempts?: number;
-  timeout?: number;
-}
-
-async function fetchGutendex<T>(url: string, options: FetchOptions = {}, attempt = 1): Promise<T | null> {
-  const attempts = options.attempts ?? MAX_ATTEMPTS;
   try {
-    return await readJson<T>(url, options.timeout ?? REQUEST_TIMEOUT_MS);
-  } catch (error) {
-    if (attempt < attempts) return fetchGutendex<T>(url, options, attempt + 1);
-    throw error instanceof AppError ? error : unavailable();
+    return JSON.parse(await response.text()) as T;
+  } catch {
+    throw unavailable();
   }
 }
 
@@ -113,9 +105,22 @@ function gutendexUrl(params: Record<string, string>): string {
   return `${GUTENDEX_BASE}/?${query.toString()}`;
 }
 
+export function popularListUrl(language: string, page: number, topic?: string): string {
+  const params: Record<string, string> = { languages: language };
+  if (topic) params.topic = topic;
+  if (page > 1) params.page = String(page);
+  return gutendexUrl(params);
+}
+
 export async function searchGutendex(query: string, limit = 10): Promise<GutendexBook[]> {
-  const page = await fetchGutendex<GutendexPage>(gutendexUrl({ search: query }), { attempts: 1, timeout: SEARCH_TIMEOUT_MS });
-  return (page?.results ?? []).slice(0, limit);
+  try {
+    const page = await fetchGutendex<GutendexPage>(gutendexUrl({ search: query }));
+    return (page?.results ?? []).slice(0, limit);
+  } catch (error) {
+    const matches = snapshotSearch(query, limit);
+    if (matches.length === 0) throw error;
+    return matches;
+  }
 }
 
 const KNOWN_BOOKS_LIMIT = 2000;
@@ -132,20 +137,24 @@ function rememberBooks(books: GutendexBook[]) {
 }
 
 export async function getGutendexBook(id: number): Promise<GutendexBook | null> {
-  const known = knownBooks.get(id);
+  const known = knownBooks.get(id) ?? snapshotBook(id);
   if (known) return known;
-  const book = await fetchGutendex<GutendexBook>(`${GUTENDEX_BASE}/${id}/`, { attempts: 1, timeout: SEARCH_TIMEOUT_MS });
+  const book = await fetchGutendex<GutendexBook>(`${GUTENDEX_BASE}/${id}/`);
   if (book) rememberBooks([book]);
   return book;
 }
 
 export async function listPopularGutendex(language: string, page: number, topic?: string): Promise<PopularPage> {
-  const params: Record<string, string> = { languages: language, sort: "popular", page: String(page) };
-  if (topic) params.topic = topic;
-  const result = await fetchGutendex<GutendexPage>(gutendexUrl(params), { timeout: SEARCH_TIMEOUT_MS });
-  if (!result) return { books: [], hasMore: false };
-  rememberBooks(result.results);
-  return { books: result.results, hasMore: Boolean(result.next) };
+  try {
+    const result = await fetchGutendex<GutendexPage>(popularListUrl(language, page, topic));
+    const books = result?.results ?? [];
+    rememberBooks(books);
+    return { books, hasMore: Boolean(result?.next), source: "live" };
+  } catch (error) {
+    const fallback = snapshotPopular(language, page, topic);
+    if (!fallback) throw error;
+    return { ...fallback, source: "snapshot" };
+  }
 }
 
 export function textFormatUrl(book: GutendexBook): string | null {

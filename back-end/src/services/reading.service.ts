@@ -62,6 +62,7 @@ interface StoredText {
 const OPEN_LIBRARY_ID = /^OL\d+W$/;
 const LOOKUP_NONE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LIBRARY_TTL_MS = 24 * 60 * 60 * 1000;
+const SNAPSHOT_LIBRARY_TTL_MS = 10 * 60 * 1000;
 const SEARCH_LIMIT = 10;
 const NO_TEXT_MESSAGE = "Este livro não tem texto disponível no Readex.";
 
@@ -236,13 +237,14 @@ export async function getPublicDomainLibrary(language: string, page: number, top
   const cached = libraryCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  const { books, hasMore } = await listPopularGutendex(language, page, topic);
+  const { books, hasMore, source } = await listPopularGutendex(language, page, topic);
   const value: LibraryPage = {
     items: books.filter((book) => isPublicDomain(book) && isLiterature(book)).map(toLibraryItem),
     page,
     hasMore,
     language,
   };
-  libraryCache.set(key, { expiresAt: Date.now() + LIBRARY_TTL_MS, value });
+  const ttl = source === "live" ? LIBRARY_TTL_MS : SNAPSHOT_LIBRARY_TTL_MS;
+  libraryCache.set(key, { expiresAt: Date.now() + ttl, value });
   return value;
 }
