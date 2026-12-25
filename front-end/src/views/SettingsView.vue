@@ -405,9 +405,13 @@ onMounted(() => {
           <div class="card space-y-4 p-4">
             <ul class="space-y-2 text-xs leading-relaxed text-fg-muted">
               <li class="flex gap-2"><AppIcon name="shield" class="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>Guardamos nome, e-mail, estante, progresso, resenhas e quem você segue. Sua senha é armazenada apenas com hash.</span></li>
-              <li class="flex gap-2"><AppIcon name="sparkles" class="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>O Readex AI recebe só os títulos, autores, status e resenhas da sua conta para responder, nunca sua senha ou e-mail.</span></li>
+              <li class="flex gap-2"><AppIcon name="sparkles" class="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>O Readex AI recebe seu primeiro nome, sua meta, seus gêneros favoritos, sua estante e suas resenhas para responder, nunca sua senha ou e-mail.</span></li>
               <li class="flex gap-2"><AppIcon name="monitor" class="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>Tema e tamanho da fonte ficam salvos somente neste dispositivo.</span></li>
             </ul>
+            <RouterLink to="/privacidade" class="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-primary hover:underline">
+              Ler a Política de Privacidade
+              <AppIcon name="arrow-right" class="h-4 w-4" />
+            </RouterLink>
             <div class="flex flex-wrap gap-2 border-t border-border pt-4">
               <button v-if="assistantEnabled" type="button" :disabled="clearingAi" class="btn btn-secondary btn-sm" @click="clearAssistantHistory">
                 <AppIcon name="trash" class="h-4 w-4" />

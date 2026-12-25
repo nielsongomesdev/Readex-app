@@ -49,6 +49,9 @@ withDefaults(
           <p v-if="subtitle" class="mt-1 text-sm font-medium text-fg-muted">{{ subtitle }}</p>
         </div>
         <slot />
+        <p class="mt-8 text-center text-xs font-medium text-fg-muted">
+          <RouterLink to="/privacidade" class="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Política de Privacidade</RouterLink>
+        </p>
       </div>
     </div>
   </div>

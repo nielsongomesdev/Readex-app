@@ -4,7 +4,7 @@
 O **Readex-app** é uma plataforma web voltada para amantes da leitura. O objetivo principal é permitir que os usuários explorem um catálogo de livros, acompanhem o progresso de leitura, escrevam resenhas e sigam outros leitores. O sistema utiliza a arquitetura de Monorepo e o padrão em camadas (Layered Architecture) no back-end.
 
 ## 👥 Integrantes da Equipe
-Nielson, Anderson e Davi
+Nielson e Anderson
 
 ## 🛠 Tecnologias
 **Front-end:** Vue.js 3 (Vite), Vue Router, Tailwind CSS, Axios.

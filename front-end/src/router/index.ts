@@ -5,11 +5,13 @@ import LoginView from '../views/LoginView.vue'
 import AppLayout from '../layouts/AppLayout.vue'
 
 const APP_NAME = 'Readex'
+const HASH_SCROLL_OFFSET = 24
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash, top: HASH_SCROLL_OFFSET }
     return { top: 0 }
   },
   routes: [
@@ -30,6 +32,7 @@ const router = createRouter({
       component: () => import('../views/ResetPasswordView.vue'),
       meta: { guestOnly: true, title: 'Redefinir senha' },
     },
+    { path: '/privacidade', name: 'privacy', component: () => import('../views/PrivacyView.vue'), meta: { title: 'Política de Privacidade' } },
     { path: '/ler/:id', name: 'reader', component: () => import('../views/ReaderView.vue'), meta: { requiresAuth: true, title: 'Sessão de leitura' } },
     {
       path: '/',

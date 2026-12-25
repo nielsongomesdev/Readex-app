@@ -60,5 +60,9 @@ const highlights: { icon: IconName; title: string; text: string }[] = [
         </ul>
       </div>
     </div>
+
+    <footer class="mt-8 text-center text-xs font-medium text-fg-muted">
+      <RouterLink to="/privacidade" class="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Política de Privacidade</RouterLink>
+    </footer>
   </div>
 </template>
