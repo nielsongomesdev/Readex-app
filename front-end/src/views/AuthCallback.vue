@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getSupabaseSession } from '@/lib/supabase'
 import { api, getApiErrorMessage } from '@/services/api'
-import { setSession } from '@/store/userStore'
+import { loadUser, setSession } from '@/store/userStore'
 import LoadingState from '@/components/ui/LoadingState.vue'
 
 const router = useRouter()
@@ -19,6 +19,7 @@ onMounted(async () => {
 
     const res = await api.post('/auth/social', { access_token: session.access_token })
     setSession(res.data.token, res.data.user)
+    await loadUser()
     router.replace('/dashboard')
   } catch (error) {
     errorMessage.value = getApiErrorMessage(error, 'Não foi possível concluir o login social.')

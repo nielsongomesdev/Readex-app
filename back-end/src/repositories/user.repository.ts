@@ -4,6 +4,7 @@ export interface CreateUserData {
   name: string;
   email: string;
   password: string;
+  isVerified: boolean;
 }
 
 export interface UpdateProfileData {
@@ -43,7 +44,7 @@ export class UserRepository {
         name: data.name,
         email: data.email,
         password: data.password,
-        isVerified: true,
+        isVerified: data.isVerified,
       },
     });
   }
@@ -110,10 +111,10 @@ export class UserRepository {
     });
   }
 
-  async updateVerification(id: string, isVerified: boolean, verificationCode: string | null) {
+  async claimUnverifiedAccount(id: string, hashedPassword: string) {
     return prisma.user.update({
       where: { id },
-      data: { isVerified, verificationCode },
+      data: { password: hashedPassword, isVerified: true, passwordResetToken: null, passwordResetExpiresAt: null },
     });
   }
 
@@ -132,6 +133,13 @@ export class UserRepository {
     return prisma.user.update({
       where: { id },
       data: { password: hashedPassword, passwordResetToken: null, passwordResetExpiresAt: null },
+    });
+  }
+
+  async completePasswordReset(id: string, hashedPassword: string) {
+    return prisma.user.update({
+      where: { id },
+      data: { password: hashedPassword, isVerified: true, passwordResetToken: null, passwordResetExpiresAt: null },
     });
   }
 

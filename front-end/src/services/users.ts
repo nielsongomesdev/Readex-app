@@ -52,7 +52,8 @@ export const usersApi = {
   list: () => api.get<PublicUser[]>('/users'),
   get: (id: string) => api.get<PublicUserDetails>(`/users/${encodeURIComponent(id)}`),
   stats: () => api.get<UserStats>('/users/me/stats'),
-  changePassword: (payload: { currentPassword: string; newPassword: string }) => api.patch('/users/me/password', payload),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    api.patch<{ token?: string } | undefined>('/users/me/password', payload),
   follow: (id: string) => api.post(`/users/${encodeURIComponent(id)}/follow`),
   unfollow: (id: string) => api.delete(`/users/${encodeURIComponent(id)}/unfollow`),
   followers: () => api.get<FollowEdge[]>('/followers'),

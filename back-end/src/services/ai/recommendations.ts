@@ -4,7 +4,6 @@ import type { JsonSchema } from "../../lib/ai/provider.js";
 import {
   CACHE_TTL_MS,
   SYSTEM_BASE,
-  assertWithinLimits,
   bookSuggestionItemSchema,
   describePreferences,
   describeReviews,
@@ -13,7 +12,7 @@ import {
   isRecord,
   loadReaderContext,
   parseBookSuggestions,
-  recordUsage,
+  reserveUsage,
   requireProvider,
   shelfSignature,
   shelfTitles,
@@ -55,7 +54,7 @@ export async function getRecommendations(userId: string, forceRefresh = false) {
   }
 
   const provider = requireProvider();
-  await assertWithinLimits(userId);
+  await reserveUsage("recommendations", userId, provider);
 
   const raw = await provider.generateJson({
     systemInstruction: `${SYSTEM_BASE} Recomende apenas livros reais e publicados, nunca os que o leitor já tem na estante. Dê preferência a obras com edição em português. Cada justificativa deve citar explicitamente um livro, autor, gênero ou nota da lista do leitor.`,
@@ -87,8 +86,6 @@ export async function getRecommendations(userId: string, forceRefresh = false) {
     update: { provider: provider.name, model: provider.model, shelfSignature: signature, content: content as object },
     create: { userId, provider: provider.name, model: provider.model, shelfSignature: signature, content: content as object },
   });
-
-  await recordUsage("recommendations", userId, provider);
 
   return { ...content, cached: false, generatedAt: saved.updatedAt };
 }

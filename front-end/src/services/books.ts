@@ -64,8 +64,14 @@ export interface BookSummary {
   description: string
 }
 
+const LINE_BREAK_TAGS = /<br\s*\/?>|<\/p>/gi
+
 export function stripHtml(value: string): string {
-  return value.replace(/<[^>]*>/g, '').replace(/\s+\n/g, '\n').trim()
+  return value
+    .replace(LINE_BREAK_TAGS, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s+\n/g, '\n')
+    .trim()
 }
 
 export function volumeToSummary(volume: CatalogVolume): BookSummary {

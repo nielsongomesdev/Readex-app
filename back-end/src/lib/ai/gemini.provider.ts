@@ -2,6 +2,13 @@ import { GoogleGenAI } from "@google/genai";
 import { AiProviderError, type AiProvider, type StructuredRequest } from "./provider.js";
 
 const REQUEST_TIMEOUT_MS = 30000;
+const QUOTA_STATUS = 429;
+const QUOTA_MESSAGE = /\b429\b|quota|rate limit|resource_exhausted/i;
+
+export function isQuotaError(error: unknown, message: string): boolean {
+  const status = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
+  return status === QUOTA_STATUS || QUOTA_MESSAGE.test(message);
+}
 
 export class GeminiProvider implements AiProvider {
   readonly name = "gemini";
@@ -34,7 +41,7 @@ export class GeminiProvider implements AiProvider {
       if (/timeout|timed out|aborted|AbortError|TimeoutError/i.test(`${name} ${message}`)) {
         throw new AiProviderError("A IA demorou demais para responder. Tente novamente.", 504);
       }
-      if (/429|quota|rate/i.test(message)) {
+      if (isQuotaError(error, message)) {
         throw new AiProviderError("Limite de uso da IA atingido. Tente novamente mais tarde.", 429);
       }
       console.error("[ai] Falha ao consultar o provedor", { name, message: message.replace(/key=[^&\s]+/gi, "key=<oculta>") });

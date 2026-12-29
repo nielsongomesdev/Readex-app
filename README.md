@@ -34,7 +34,7 @@ Nielson e Anderson
 | GET | `/users/:id` | sim | Perfil público de um leitor com contagens de seguidores, seguindo e resenhas |
 | GET | `/users/me` | sim | Perfil do usuário autenticado (nome, handle, bio, avatar, meta mensal, gêneros favoritos) |
 | PATCH | `/users/me` | sim | Atualiza nome, handle (único), bio, avatar, meta mensal e gêneros favoritos |
-| PATCH | `/users/me/password` | sim | Troca a senha informando a senha atual |
+| PATCH | `/users/me/password` | sim | Troca a senha informando a senha atual; encerra as outras sessões e devolve um token novo |
 | GET | `/users/me/stats` | sim | Estatísticas de leitura: lidos, lendo, páginas, resenhas, meta do mês, lidos por mês e livro atual |
 | DELETE | `/users/me` | sim | Exclui a conta e todos os dados do usuário (cascata no banco) |
 | GET | `/books`, `/books/:id`, `/books/search?q=` | não | Livros já salvos no banco |
@@ -59,7 +59,7 @@ Nielson e Anderson
 | GET | `/reading/:bookId` | sim | O que dá para ler no app: `full` (texto completo de domínio público), `sample` (amostra oficial do Google Books) ou `none`, com links externos |
 | GET | `/reading/:bookId/text` | sim | Texto completo paginado (≈1.600 caracteres por página) de um livro `full`; guardado no banco e com `Cache-Control` de 1 dia |
 
-Todos os endpoints têm rate limit global de 300 requisições por minuto. Os de autenticação têm limite próprio (10 tentativas por minuto; 5 a cada 15 minutos para o esqueci-senha) e os de IA, 30 por minuto.
+Todos os endpoints têm rate limit global de 300 requisições por minuto. Os de autenticação têm limite próprio (10 tentativas por minuto; 5 a cada 15 minutos para o esqueci-senha) e os de IA, 30 por minuto. Em produção a contagem é feita pelo endereço que a borda Cloudflare informa em `CF-Connecting-IP`, e não pelo `X-Forwarded-For`, que o cliente consegue forjar.
 
 ## 🤖 Recursos de IA
 
@@ -81,7 +81,7 @@ O que a IA faz (todas as chamadas acontecem no servidor, com saída em JSON vali
 
 Privacidade e segurança: a chave fica só no servidor; tudo o que vem do usuário ou de catálogos entra no prompt entre marcadores `<dados>` e a instrução do sistema trata esse conteúdo como dado, nunca como instrução. Cada usuário só acessa os próprios dados, e o app envia apenas primeiro nome, título, autor, sinopse, status, notas, comentários e preferências de leitura, nunca e-mail ou senha. As chamadas têm timeout de 30 s.
 
-Controle de custo e cota: toda chamada é registrada em `AiUsage`. Os tetos `AI_MONTHLY_LIMIT` (padrão 300 chamadas/mês no total) e `AI_USER_HOURLY_LIMIT` (padrão 20 por usuário/hora) bloqueiam novas gerações com HTTP 429, mantendo o conteúdo já gerado disponível. Sem `AI_PROVIDER`, as rotas respondem 503 e o front esconde os recursos.
+Controle de custo e cota: toda chamada é registrada em `AiUsage` antes de ir ao provedor, inclusive as que falham. Os tetos `AI_MONTHLY_LIMIT` (padrão 300 chamadas/mês no total), `AI_USER_HOURLY_LIMIT` (padrão 20 por usuário/hora) e `AI_USER_DAILY_LIMIT` (padrão 40 por usuário/dia) bloqueiam novas gerações com HTTP 429, mantendo o conteúdo já gerado disponível. Sem `AI_PROVIDER`, as rotas respondem 503 e o front esconde os recursos.
 
 Atenção: no plano gratuito do Gemini, o Google pode usar os dados enviados para melhorar seus produtos.
 
@@ -156,8 +156,9 @@ As cores vivem em tokens semânticos (`front-end/src/assets/main.css`, blocos `:
 - **E-mail de redefinição de senha:** a API envia pelo Gmail quando `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` e `GMAIL_REFRESH_TOKEN` estão definidas; senão usa a Resend, se houver `RESEND_API_KEY`. O Gmail não exige domínio próprio e funciona no plano gratuito do Render, que bloqueia SMTP, porque o envio é por HTTPS. Para configurar: crie no Google Cloud um cliente OAuth do tipo "App para computador" com a Gmail API ativada e o app em produção, preencha as duas primeiras variáveis no `back-end/.env`, rode `npm run gmail:authorize` e autorize com a conta que será a remetente. O comando imprime o `GMAIL_REFRESH_TOKEN`. Use o endereço dessa conta em `MAIL_FROM`. O token deixa de valer se a senha da conta Google mudar, se o acesso for revogado ou após seis meses sem uso; nesses casos, rode o comando de novo.
 
 Segurança (resumo do que a API faz):
-- JWT assinado com `JWT_SECRET`, válido por 7 dias; toda rota autenticada confere se o usuário ainda existe, então contas excluídas perdem o acesso na hora.
-- Senhas com bcrypt; redefinição por token aleatório guardado como hash SHA-256 e válido por 1 hora.
+- JWT assinado com `JWT_SECRET`, válido por 7 dias; toda rota autenticada confere se o usuário ainda existe e se a senha é a mesma de quando o token foi emitido, então contas excluídas e sessões anteriores a uma troca ou redefinição de senha perdem o acesso na hora.
+- Senhas com bcrypt; redefinição por token aleatório guardado como hash SHA-256 e válido por 1 hora, com no máximo um e-mail a cada 2 minutos por conta.
+- Conta criada por senha só é considerada do dono do e-mail depois de um login com Google ou de uma redefinição de senha. Se alguém cadastrar o e-mail de outra pessoa, o primeiro login com Google do dono descarta a senha antiga e derruba as sessões abertas.
 - Validação de todo corpo e querystring com JSON Schema (`additionalProperties: false`), rate limit global e por rota, limite de corpo de 256 KB, cabeçalhos de segurança em todas as respostas e `Cache-Control: no-store` em respostas autenticadas.
 - Autorização por dono em resenhas, estante, perfil e histórico de IA; capas só por `https://`; avatares só como `preset:`, `https://` ou `data:image` pequena.
 - Catálogo e feed exigem login, para que a cota das APIs externas e os nomes dos leitores não fiquem abertos a anônimos.

@@ -5,8 +5,9 @@ import { getApiErrorMessage } from '@/services/api'
 import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
 import { shelfApi, computeProgress, type ShelfStatus } from '@/services/shelf'
 import { readingApi, type ReadingAvailability, type ReadingText } from '@/services/reading'
+import { userId } from '@/store/userStore'
 import { useToast } from '@/composables/useToast'
-import { readerPositionKey } from '@/lib/readerPosition'
+import { readerPositionKey, resumeReaderPage, toPhysicalPage } from '@/lib/readerPosition'
 import BookCover from '@/components/ui/BookCover.vue'
 import ProgressBar from '@/components/ui/ProgressBar.vue'
 import QuickPreferences from '@/components/ui/QuickPreferences.vue'
@@ -28,6 +29,7 @@ const router = useRouter()
 const toast = useToast()
 
 const bookId = String(route.params.id ?? '')
+const positionKey = readerPositionKey(userId.value, bookId)
 const book = ref<BookSummary | null>(null)
 const loading = ref(true)
 const errorMessage = ref('')
@@ -54,19 +56,9 @@ const isDirty = computed(() => currentPage.value !== savedPage.value)
 const canFinish = computed(() => Boolean(pageCount.value && currentPage.value >= pageCount.value))
 const mode = computed(() => availability.value?.kind ?? 'none')
 
-const toPhysicalPage = (page: number, total: number) => {
-  if (!pageCount.value || pageCount.value === total) return page
-  return Math.round((page / total) * pageCount.value)
-}
-
-const toReaderPage = (physical: number, total: number) => {
-  if (!pageCount.value || pageCount.value === total) return Math.min(Math.max(physical, 1), total)
-  return Math.min(Math.max(Math.round((physical / pageCount.value) * total), 1), total)
-}
-
 const readStoredReaderPage = (): number | null => {
   try {
-    const value = Number(localStorage.getItem(readerPositionKey(bookId)))
+    const value = Number(localStorage.getItem(positionKey))
     return Number.isInteger(value) && value > 0 ? value : null
   } catch {
     return null
@@ -75,7 +67,7 @@ const readStoredReaderPage = (): number | null => {
 
 const storeReaderPage = (page: number) => {
   try {
-    localStorage.setItem(readerPositionKey(bookId), String(page))
+    localStorage.setItem(positionKey, String(page))
   } catch {
     return
   }
@@ -105,7 +97,12 @@ const loadText = async () => {
     const res = await readingApi.text(bookId)
     text.value = res.data
     if (book.value && !book.value.pageCount) book.value = { ...book.value, pageCount: res.data.pageCount }
-    readerPage.value = readStoredReaderPage() ?? toReaderPage(currentPage.value, res.data.pageCount)
+    readerPage.value = resumeReaderPage({
+      storedReaderPage: readStoredReaderPage(),
+      savedPhysicalPage: currentPage.value,
+      readerTotal: res.data.pageCount,
+      physicalTotal: pageCount.value,
+    })
   } catch (error) {
     textError.value = getApiErrorMessage(error, 'Não foi possível carregar o texto agora.')
   } finally {
@@ -135,45 +132,72 @@ const load = async () => {
     await applyShelfItem()
     await loadAvailability()
   } catch (error) {
+    book.value = null
     errorMessage.value = getApiErrorMessage(error, 'Não foi possível abrir a sessão de leitura.')
   } finally {
     loading.value = false
   }
 }
 
+let autoSave: number | undefined
+let queuedFinish: boolean | null = null
+
+const concludesReading = (finish: boolean) => finish || (mode.value !== 'full' && canFinish.value)
+
+const persistProgress = async (finish: boolean) => {
+  await ensureRegistered()
+  const finished = concludesReading(finish)
+  const nextStatus: ShelfStatus = finished ? 'Lido' : 'Lendo'
+  const pages = finished && pageCount.value ? pageCount.value : currentPage.value
+  await shelfApi.save({ bookId, status: nextStatus, pagesRead: pages })
+  status.value = nextStatus
+  savedPage.value = pages
+  lastSavedAt.value = new Date()
+  if (!finished) return
+  currentPage.value = pages
+  showFinishedModal.value = true
+}
+
+const runQueuedSave = () => {
+  if (queuedFinish === null) return
+  const finish = queuedFinish
+  queuedFinish = null
+  if (finish || isDirty.value) save(finish)
+}
+
 const save = async (finish = false) => {
-  if (!book.value || saving.value) return
+  if (!book.value) return
+  window.clearTimeout(autoSave)
+  if (saving.value) {
+    queuedFinish = Boolean(queuedFinish) || finish
+    return
+  }
   saving.value = true
   try {
-    await ensureRegistered()
-    const finished = finish || canFinish.value
-    const nextStatus: ShelfStatus = finished ? 'Lido' : 'Lendo'
-    const pages = finished && pageCount.value ? pageCount.value : currentPage.value
-    await shelfApi.save({ bookId, status: nextStatus, pagesRead: pages })
-    status.value = nextStatus
-    currentPage.value = pages
-    savedPage.value = pages
-    lastSavedAt.value = new Date()
-    if (finished) showFinishedModal.value = true
+    await persistProgress(finish)
   } catch (error) {
     toast.error(getApiErrorMessage(error, 'Não foi possível salvar o progresso.'))
   } finally {
     saving.value = false
   }
+  runQueuedSave()
 }
 
-let autoSave: number | undefined
+const saveIfDirty = () => {
+  if (isDirty.value) save()
+}
+
 watch(currentPage, () => {
   window.clearTimeout(autoSave)
   if (!isDirty.value || loading.value) return
-  autoSave = window.setTimeout(() => save(), AUTO_SAVE_DELAY_MS)
+  autoSave = window.setTimeout(saveIfDirty, AUTO_SAVE_DELAY_MS)
 })
 
 const onReaderPageChange = (page: number) => {
   if (!text.value) return
   readerPage.value = page
   storeReaderPage(page)
-  currentPage.value = Math.max(currentPage.value, toPhysicalPage(page, text.value.pageCount))
+  currentPage.value = Math.max(currentPage.value, toPhysicalPage(page, text.value.pageCount, pageCount.value))
 }
 
 const onReaderFinished = () => {
@@ -197,6 +221,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.clearTimeout(autoSave)
+  saveIfDirty()
 })
 </script>
 

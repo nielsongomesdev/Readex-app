@@ -3,11 +3,10 @@ import { AppError } from "../../lib/errors.js";
 import type { JsonSchema } from "../../lib/ai/provider.js";
 import {
   SYSTEM_BASE,
-  assertWithinLimits,
   dados,
   invalidOutput,
   isRecord,
-  recordUsage,
+  reserveUsage,
   requireProvider,
   stringField,
   stringListField,
@@ -56,7 +55,7 @@ export async function getBookInsight(bookId: string, userId: string, forceRefres
     throw new AppError("Livro não encontrado. Cadastre o livro antes de pedir insights.", 404);
   }
 
-  await assertWithinLimits(userId);
+  await reserveUsage("book_insight", userId, provider);
 
   const raw = await provider.generateJson({
     systemInstruction: `${SYSTEM_BASE} Nunca revele o final nem reviravoltas da obra. Se não conhecer o livro com segurança, baseie-se apenas na sinopse fornecida.`,
@@ -76,8 +75,6 @@ export async function getBookInsight(bookId: string, userId: string, forceRefres
     update: { provider: provider.name, model: provider.model, content: content as object },
     create: { bookId, provider: provider.name, model: provider.model, content: content as object },
   });
-
-  await recordUsage("book_insight", userId, provider);
 
   return { ...content, cached: false, generatedAt: saved.updatedAt };
 }

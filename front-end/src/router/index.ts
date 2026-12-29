@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { isAuthenticated } from '../store/userStore'
+import { clearSession, isAuthenticated } from '../store/userStore'
+import { onSessionExpired } from '../services/api'
 import OnboardingView from '../views/OnboardingView.vue'
 import LoginView from '../views/LoginView.vue'
 import AppLayout from '../layouts/AppLayout.vue'
@@ -74,5 +75,15 @@ router.afterEach((to) => {
   const title = typeof to.meta.title === 'string' ? to.meta.title : ''
   document.title = title ? `${title} · ${APP_NAME}` : `${APP_NAME} - Controle suas leituras`
 })
+
+export async function leaveExpiredSession() {
+  clearSession()
+  await router.isReady()
+  const current = router.currentRoute.value
+  if (!current.meta.requiresAuth) return
+  await router.replace({ name: 'login', query: { expired: '1', redirect: current.fullPath } })
+}
+
+onSessionExpired(() => void leaveExpiredSession())
 
 export default router

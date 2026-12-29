@@ -1,8 +1,7 @@
-import bcrypt from "bcryptjs";
-import crypto from "node:crypto";
 import { UserRepository } from "../repositories/user.repository.js";
 import { AppError } from "../lib/errors.js";
 import { env } from "../lib/env.js";
+import { findOrCreateVerifiedUser } from "./external-login.js";
 
 interface GoogleTokenInfo {
   aud?: string;
@@ -67,12 +66,7 @@ export class GoogleAuthService {
       throw new AppError("Sua conta Google precisa ter um e-mail verificado.", 401);
     }
 
-    const existing = await this.userRepository.findByEmail(email);
-    if (existing) return existing;
-
     const name = profile.name?.trim() || profile.given_name?.trim() || email.split("@")[0] || "Leitor";
-    const randomPassword = crypto.randomBytes(32).toString("hex");
-    const hashed = await bcrypt.hash(randomPassword, 10);
-    return this.userRepository.create({ name, email, password: hashed });
+    return findOrCreateVerifiedUser(this.userRepository, { email, name });
   }
 }

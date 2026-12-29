@@ -1,105 +1,63 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { VitePWA } from 'vite-plugin-pwa'
+import { DEFAULT_API_URL, buildRuntimeCaching } from './src/pwa/runtimeCaching.ts'
 
-export default defineConfig({
-  plugins: [
-    vue(),
-    vueDevTools(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png'],
-      manifest: {
-        id: '/',
-        name: 'Readex - Controle suas leituras',
-        short_name: 'Readex',
-        description: 'Acompanhe suas leituras, metas, progresso e resenhas em um só lugar.',
-        lang: 'pt-BR',
-        dir: 'ltr',
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#FEF6D0',
-        theme_color: '#FEF6D0',
-        categories: ['books', 'education', 'lifestyle'],
-        icons: [
-          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
+export default defineConfig(({ mode }) => {
+  const apiUrl = loadEnv(mode, process.cwd()).VITE_API_URL || DEFAULT_API_URL
+
+  return {
+    plugins: [
+      vue(),
+      vueDevTools(),
+      VitePWA({
+        registerType: 'prompt',
+        includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png'],
+        manifest: {
+          id: '/',
+          name: 'Readex - Controle suas leituras',
+          short_name: 'Readex',
+          description: 'Acompanhe suas leituras, metas, progresso e resenhas em um só lugar.',
+          lang: 'pt-BR',
+          dir: 'ltr',
+          start_url: '/',
+          scope: '/',
+          display: 'standalone',
+          orientation: 'portrait',
+          background_color: '#FEF6D0',
+          theme_color: '#FEF6D0',
+          categories: ['books', 'education', 'lifestyle'],
+          icons: [
+            { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
+            { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+            { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+            {
+              src: 'maskable-icon-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/google[a-z0-9]+\.html$/],
+          runtimeCaching: buildRuntimeCaching(apiUrl),
+        },
+        devOptions: {
+          enabled: false,
+        },
+      }),
+    ],
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [
-          {
-            urlPattern: /\/reading\/[A-Za-z0-9_-]+\/text$/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'reading-texts',
-              expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-          {
-            urlPattern: /\/reading\/[A-Za-z0-9_-]+$/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'reading-availability',
-              networkTimeoutSeconds: 10,
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'google-fonts-stylesheets' },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-webfonts',
-              expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/(books\.google\.com|covers\.openlibrary\.org)\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'book-covers',
-              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/www\.googleapis\.com\/books\/v1\/.*/i,
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'google-books-api',
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
-      },
-      devOptions: {
-        enabled: false,
-      },
-    }),
-  ],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
-  },
+  }
 })

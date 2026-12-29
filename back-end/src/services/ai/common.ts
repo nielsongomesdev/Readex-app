@@ -9,6 +9,10 @@ export const AI_FEATURES = ["insights", "recommendations", "profile", "assistant
 
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const DELIMITER_TAG = /<\/?dados>/gi;
+
 export const SYSTEM_BASE = [
   "Você é o assistente de leitura do app Readex.",
   "Responda sempre em português do Brasil, com acentuação e ortografia corretas (por exemplo: família, político, ficção, será), em tom acolhedor, direto e específico.",
@@ -33,33 +37,55 @@ export function requireProvider(): AiProvider {
   return aiProvider;
 }
 
-export async function assertWithinLimits(userId: string) {
-  const now = Date.now();
-  const startOfMonth = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1);
-  const oneHourAgo = new Date(now - 60 * 60 * 1000);
+async function exceededLimitMessage(userId: string): Promise<string | null> {
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const since = (windowMs: number) => new Date(now.getTime() - windowMs);
 
-  const [monthly, hourly] = await Promise.all([
+  const [monthly, daily, hourly] = await Promise.all([
     prisma.aiUsage.count({ where: { createdAt: { gte: startOfMonth } } }),
-    prisma.aiUsage.count({ where: { userId, createdAt: { gte: oneHourAgo } } }),
+    prisma.aiUsage.count({ where: { userId, createdAt: { gte: since(DAY_MS) } } }),
+    prisma.aiUsage.count({ where: { userId, createdAt: { gte: since(HOUR_MS) } } }),
   ]);
 
-  if (monthly >= env.aiMonthlyLimit) {
-    throw new AppError("O limite mensal de uso da IA foi atingido. Os conteúdos já gerados continuam disponíveis.", 429);
+  if (monthly > env.aiMonthlyLimit) {
+    return "O limite mensal de uso da IA foi atingido. Os conteúdos já gerados continuam disponíveis.";
   }
-  if (hourly >= env.aiUserHourlyLimit) {
-    throw new AppError("Você atingiu o limite de pedidos à IA nesta hora. Tente novamente mais tarde.", 429);
+  if (hourly > env.aiUserHourlyLimit) {
+    return "Você atingiu o limite de pedidos à IA nesta hora. Tente novamente mais tarde.";
   }
+  if (daily > env.aiUserDailyLimit) {
+    return "Você atingiu o limite de pedidos à IA de hoje. Tente novamente amanhã.";
+  }
+  return null;
 }
 
-export async function recordUsage(kind: string, userId: string, provider: AiProvider) {
-  await prisma.aiUsage.create({ data: { kind, userId, provider: provider.name, model: provider.model } });
+export async function reserveUsage(kind: string, userId: string, provider: AiProvider) {
+  const reservation = await prisma.aiUsage.create({
+    data: { kind, userId, provider: provider.name, model: provider.model },
+    select: { id: true },
+  });
+
+  const limitMessage = await exceededLimitMessage(userId);
+  if (!limitMessage) return;
+
+  await prisma.aiUsage.delete({ where: { id: reservation.id } });
+  throw new AppError(limitMessage, 429);
+}
+
+function stripDelimiterTags(text: string): string {
+  let current = text;
+  let previous: string;
+  do {
+    previous = current;
+    current = current.replace(DELIMITER_TAG, "");
+  } while (current !== previous);
+  return current;
 }
 
 export function sanitizeForPrompt(text: unknown, max: number): string {
   const raw = typeof text === "string" ? text : text === null || text === undefined ? "" : String(text);
-  const cleaned = raw
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
-    .replace(/<\/?dados>/gi, "")
+  const cleaned = stripDelimiterTags(raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ""))
     .replace(/\s+/g, " ")
     .trim();
   if (cleaned.length <= max) return cleaned;

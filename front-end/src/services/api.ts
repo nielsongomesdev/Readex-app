@@ -3,12 +3,26 @@ import axios, { AxiosError } from 'axios'
 export const TOKEN_STORAGE_KEY = 'token'
 export const USER_STORAGE_KEY = 'user'
 
-export function getStoredToken(): string {
+const UNAUTHORIZED_STATUS = 401
+
+type SessionExpiredHandler = () => void
+
+let sessionExpiredHandler: SessionExpiredHandler = () => undefined
+
+export function onSessionExpired(handler: SessionExpiredHandler) {
+  sessionExpiredHandler = handler
+}
+
+export function tokenStorage(): Storage | null {
   try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''
+    return [localStorage, sessionStorage].find((storage) => storage.getItem(TOKEN_STORAGE_KEY)) ?? null
   } catch {
-    return ''
+    return null
   }
+}
+
+export function getStoredToken(): string {
+  return tokenStorage()?.getItem(TOKEN_STORAGE_KEY) ?? ''
 }
 
 export function storeToken(token: string, remember: boolean) {
@@ -17,10 +31,15 @@ export function storeToken(token: string, remember: boolean) {
   storage.setItem(TOKEN_STORAGE_KEY, token)
 }
 
+export function replaceStoredToken(token: string) {
+  tokenStorage()?.setItem(TOKEN_STORAGE_KEY, token)
+}
+
 export function clearStoredToken() {
-  localStorage.removeItem(TOKEN_STORAGE_KEY)
-  sessionStorage.removeItem(TOKEN_STORAGE_KEY)
-  localStorage.removeItem(USER_STORAGE_KEY)
+  for (const storage of [localStorage, sessionStorage]) {
+    storage.removeItem(TOKEN_STORAGE_KEY)
+    storage.removeItem(USER_STORAGE_KEY)
+  }
 }
 
 export const api = axios.create({
@@ -42,11 +61,9 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    if (error.response?.status === 401 && getStoredToken()) {
+    if (error.response?.status === UNAUTHORIZED_STATUS && getStoredToken()) {
       clearStoredToken()
-      if (!window.location.pathname.startsWith('/login')) {
-        window.location.assign('/login?expired=1')
-      }
+      sessionExpiredHandler()
     }
     return Promise.reject(error)
   },

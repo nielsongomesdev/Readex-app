@@ -56,17 +56,22 @@ const formatTime = (value: string) => {
   return new Date(value).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
 }
 
+let feedRequestId = 0
+
 const fetchReviews = async () => {
+  const currentRequest = ++feedRequestId
   loading.value = true
   errorMessage.value = ''
   try {
     const res = await reviewsApi.list({ following: activeTab.value === 'seguindo', limit: 50 })
+    if (currentRequest !== feedRequestId) return
     reviews.value = res.data || []
   } catch (error) {
+    if (currentRequest !== feedRequestId) return
     reviews.value = []
     errorMessage.value = getApiErrorMessage(error, 'Não foi possível carregar o feed.')
   } finally {
-    loading.value = false
+    if (currentRequest === feedRequestId) loading.value = false
   }
 }
 

@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
+import { BoundedCache } from "../lib/bounded-cache.js";
 import { getCatalogVolume } from "./catalog.service.js";
 import { authorLastName, authorsMatch, titlesMatch } from "./ai/common.js";
 import {
@@ -65,14 +66,44 @@ const LIBRARY_TTL_MS = 24 * 60 * 60 * 1000;
 const SNAPSHOT_LIBRARY_TTL_MS = 10 * 60 * 1000;
 const SEARCH_LIMIT = 10;
 const NO_TEXT_MESSAGE = "Este livro não tem texto disponível no Readex.";
+const MAX_STORED_TEXTS = 60;
+const MAX_LIBRARY_CACHE_ENTRIES = 200;
+const PERMANENT_TEXT_FAILURES = [404, 413];
 
-const libraryCache = new Map<string, { expiresAt: number; value: LibraryPage }>();
+const libraryCache = new BoundedCache<LibraryPage>(MAX_LIBRARY_CACHE_ENTRIES);
+const pendingDownloads = new Map<string, Promise<StoredText>>();
 
 function isPublicDomain(book: GutendexBook): boolean {
   return book.copyright === false;
 }
 
-async function storeText(bookId: string, book: GutendexBook): Promise<StoredText> {
+async function evictOldestTexts(keepBookId: string) {
+  const excess = (await prisma.readingText.count()) - MAX_STORED_TEXTS;
+  if (excess <= 0) return;
+
+  const oldest = await prisma.readingText.findMany({
+    where: { bookId: { not: keepBookId } },
+    orderBy: { createdAt: "asc" },
+    take: excess,
+    select: { bookId: true },
+  });
+  const bookIds = oldest.map((row) => row.bookId);
+  await prisma.$transaction([
+    prisma.readingText.deleteMany({ where: { bookId: { in: bookIds } } }),
+    prisma.readingLookup.deleteMany({ where: { bookId: { in: bookIds } } }),
+  ]);
+}
+
+function storeText(bookId: string, book: GutendexBook): Promise<StoredText> {
+  const pending = pendingDownloads.get(bookId);
+  if (pending) return pending;
+
+  const download = downloadAndStoreText(bookId, book).finally(() => pendingDownloads.delete(bookId));
+  pendingDownloads.set(bookId, download);
+  return download;
+}
+
+async function downloadAndStoreText(bookId: string, book: GutendexBook): Promise<StoredText> {
   const sourceUrl = textFormatUrl(book);
   if (!sourceUrl) throw new AppError(NO_TEXT_MESSAGE, 404);
   const pages = paginateText(await downloadGutenbergText(sourceUrl));
@@ -84,6 +115,7 @@ async function storeText(bookId: string, book: GutendexBook): Promise<StoredText
     update: { provider: "gutenberg", externalId: String(book.id), title, pageCount: pages.length, pages, sourceUrl },
     create: { bookId, provider: "gutenberg", externalId: String(book.id), title, pageCount: pages.length, pages, sourceUrl },
   });
+  await evictOldestTexts(bookId);
   return { bookId, externalId: String(book.id), title, pageCount: pages.length, pages };
 }
 
@@ -156,9 +188,19 @@ async function resolveStoredText(bookId: string): Promise<StoredText | null> {
     await saveLookup(bookId, "none");
     return null;
   }
-  const stored = await storeText(bookId, match);
-  await saveLookup(bookId, "full", stored.externalId);
+  const stored = await storeMatchedText(bookId, match);
+  if (stored) await saveLookup(bookId, "full", stored.externalId);
   return stored;
+}
+
+async function storeMatchedText(bookId: string, match: GutendexBook): Promise<StoredText | null> {
+  try {
+    return await storeText(bookId, match);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    if (PERMANENT_TEXT_FAILURES.includes(error.statusCode)) await saveLookup(bookId, "none");
+    return null;
+  }
 }
 
 function externalLinks(bookId: string, externalId?: string): ReadingAvailability["external"] {
@@ -233,11 +275,12 @@ function toLibraryItem(book: GutendexBook): LibraryItem {
 }
 
 export async function getPublicDomainLibrary(language: string, page: number, topic?: string): Promise<LibraryPage> {
-  const key = `${language}:${page}:${topic ?? ""}`;
+  const normalizedTopic = topic?.trim().toLowerCase() || undefined;
+  const key = `${language}:${page}:${normalizedTopic ?? ""}`;
   const cached = libraryCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (cached) return cached;
 
-  const { books, hasMore, source } = await listPopularGutendex(language, page, topic);
+  const { books, hasMore, source } = await listPopularGutendex(language, page, normalizedTopic);
   const value: LibraryPage = {
     items: books.filter((book) => isPublicDomain(book) && isLiterature(book)).map(toLibraryItem),
     page,
@@ -245,6 +288,6 @@ export async function getPublicDomainLibrary(language: string, page: number, top
     language,
   };
   const ttl = source === "live" ? LIBRARY_TTL_MS : SNAPSHOT_LIBRARY_TTL_MS;
-  libraryCache.set(key, { expiresAt: Date.now() + ttl, value });
+  libraryCache.set(key, value, ttl);
   return value;
 }

@@ -94,24 +94,28 @@ export type ReviewAssistResult =
   | { mode: 'polish'; polished: string; changes: string[] }
 
 const status = ref<AiStatus | null>(null)
-let statusPromise: Promise<AiStatus> | null = null
+const statusFailed = ref(false)
+let statusPromise: Promise<AiStatus | null> | null = null
+
+function requestAiStatus(): Promise<AiStatus | null> {
+  statusFailed.value = false
+  return api
+    .get<AiStatus>('/ai/status')
+    .then((res) => {
+      const data: AiStatus = { ...res.data, features: Array.isArray(res.data.features) ? res.data.features : [] }
+      status.value = data
+      return data
+    })
+    .catch(() => {
+      statusPromise = null
+      statusFailed.value = true
+      return null
+    })
+}
 
 export function useAiStatus() {
-  if (!statusPromise) {
-    statusPromise = api
-      .get<AiStatus>('/ai/status')
-      .then((res) => {
-        const data: AiStatus = { ...res.data, features: Array.isArray(res.data.features) ? res.data.features : [] }
-        status.value = data
-        return data
-      })
-      .catch(() => {
-        const fallback: AiStatus = { enabled: false, provider: null, model: null, features: [] }
-        status.value = fallback
-        return fallback
-      })
-  }
-  return { status, ready: statusPromise }
+  statusPromise ??= requestAiStatus()
+  return { status, failed: statusFailed, ready: statusPromise }
 }
 
 export function hasAiFeature(feature: AiFeature): boolean {

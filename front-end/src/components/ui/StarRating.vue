@@ -19,6 +19,7 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 
 const hovered = ref(0)
+const starButtons = ref<HTMLButtonElement[]>([])
 
 const sizeClass = computed(() => {
   if (props.size === 'xs') return 'h-3 w-3'
@@ -34,15 +35,19 @@ const select = (value: number) => {
   emit('update:modelValue', value)
 }
 
+const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }
+
+const moveSelection = (step: number) => {
+  const value = Math.min(props.max, Math.max(1, props.modelValue + step))
+  emit('update:modelValue', value)
+  starButtons.value[value - 1]?.focus()
+}
+
 const onKeydown = (event: KeyboardEvent) => {
-  if (props.readonly) return
-  if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-    event.preventDefault()
-    emit('update:modelValue', Math.min(props.max, props.modelValue + 1))
-  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-    event.preventDefault()
-    emit('update:modelValue', Math.max(1, props.modelValue - 1))
-  }
+  const step = KEY_STEPS[event.key]
+  if (props.readonly || !step) return
+  event.preventDefault()
+  moveSelection(step)
 }
 </script>
 
@@ -72,6 +77,7 @@ const onKeydown = (event: KeyboardEvent) => {
     <button
       v-for="star in max"
       :key="star"
+      ref="starButtons"
       type="button"
       role="radio"
       :aria-checked="modelValue === star"

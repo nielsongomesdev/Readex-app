@@ -113,7 +113,7 @@ onMounted(async () => {
   fetchCommunity()
   fetchOpenLibrary()
   const status = await aiReady
-  if (status.enabled && status.features.includes('recommendations')) {
+  if (status?.enabled && status.features.includes('recommendations')) {
     fetchRecommendations()
   }
 })

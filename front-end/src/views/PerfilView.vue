@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
 import { reviewsApi, type Review } from '@/services/reviews'
@@ -164,7 +164,6 @@ const toggleFollow = async () => {
 }
 
 onMounted(load)
-watch(viewedId, load)
 </script>
 
 <template>

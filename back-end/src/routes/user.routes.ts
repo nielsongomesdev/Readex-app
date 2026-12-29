@@ -30,18 +30,6 @@ const loginSchema = {
   },
 } as const;
 
-const verifySchema = {
-  body: {
-    type: "object",
-    required: ["email", "code"],
-    additionalProperties: false,
-    properties: {
-      email: { type: "string", maxLength: 254 },
-      code: { type: "string", minLength: 4, maxLength: 12 },
-    },
-  },
-} as const;
-
 const updateProfileSchema = {
   body: {
     type: "object",
@@ -88,7 +76,6 @@ export async function userRoutes(app: FastifyInstance) {
   const userController = new UserController();
 
   app.post("/users", { schema: createUserSchema, config: { rateLimit: authRateLimit } }, userController.create);
-  app.post("/users/verify", { schema: verifySchema, config: { rateLimit: authRateLimit } }, userController.verify);
   app.post("/login", { schema: loginSchema, config: { rateLimit: authRateLimit } }, userController.login);
 
   app.get("/users", { onRequest: authenticate }, userController.list);

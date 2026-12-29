@@ -43,6 +43,15 @@ function flag(value: string | undefined, fallback: boolean): boolean {
   return ["1", "true", "yes"].includes(value.trim().toLowerCase());
 }
 
+export function nonNegativeInteger(name: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`A variável ${name} precisa ser um número inteiro maior ou igual a zero.`);
+  }
+  return value;
+}
+
 export const env = {
   isProduction,
   port: Number(process.env.PORT ?? 3333),
@@ -64,6 +73,7 @@ export const env = {
   aiProvider: (process.env.AI_PROVIDER ?? "").trim().toLowerCase(),
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
   geminiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-  aiMonthlyLimit: Number(process.env.AI_MONTHLY_LIMIT ?? 300),
-  aiUserHourlyLimit: Number(process.env.AI_USER_HOURLY_LIMIT ?? 20),
+  aiMonthlyLimit: nonNegativeInteger("AI_MONTHLY_LIMIT", process.env.AI_MONTHLY_LIMIT, 300),
+  aiUserHourlyLimit: nonNegativeInteger("AI_USER_HOURLY_LIMIT", process.env.AI_USER_HOURLY_LIMIT, 20),
+  aiUserDailyLimit: nonNegativeInteger("AI_USER_DAILY_LIMIT", process.env.AI_USER_DAILY_LIMIT, 40),
 };

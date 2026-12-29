@@ -1,6 +1,16 @@
 import { computed, ref } from 'vue'
-import { api, USER_STORAGE_KEY, clearStoredToken, getStoredToken, storeToken } from '../services/api'
+import {
+  api,
+  USER_STORAGE_KEY,
+  clearStoredToken,
+  getStoredToken,
+  replaceStoredToken,
+  storeToken,
+  tokenStorage,
+} from '../services/api'
 import { DEFAULT_AVATAR_PRESET } from '../lib/avatars'
+import { clearReaderPositions } from '../lib/readerPosition'
+import { clearRecentSearches } from '../lib/recentSearches'
 
 export interface UserProfile {
   id: string
@@ -23,9 +33,11 @@ export interface ProfilePatch {
   favoriteGenres?: string[]
 }
 
+type RawUser = Partial<UserProfile> & { id: string; name: string; email: string }
+
 const DEFAULT_MONTHLY_GOAL = 4
 
-function normalizeUser(raw: Partial<UserProfile> & { id: string; name: string; email: string }): UserProfile {
+function normalizeUser(raw: RawUser): UserProfile {
   return {
     id: raw.id,
     name: raw.name,
@@ -41,9 +53,12 @@ function normalizeUser(raw: Partial<UserProfile> & { id: string; name: string; e
 
 function readStoredUser(): UserProfile | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(USER_STORAGE_KEY) || 'null') as (Partial<UserProfile> & { id?: string }) | null
+    const storage = tokenStorage()
+    if (!storage) return null
+    const stored = storage.getItem(USER_STORAGE_KEY) ?? localStorage.getItem(USER_STORAGE_KEY)
+    const parsed = JSON.parse(stored || 'null') as Partial<UserProfile> | null
     if (!parsed || !parsed.id || !parsed.name || !parsed.email) return null
-    return normalizeUser(parsed as Partial<UserProfile> & { id: string; name: string; email: string })
+    return normalizeUser(parsed as RawUser)
   } catch {
     return null
   }
@@ -71,19 +86,29 @@ export function isAuthenticated(): boolean {
 
 function persistUser(profile: UserProfile) {
   user.value = profile
-  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile))
+  const storage = tokenStorage()
+  localStorage.removeItem(USER_STORAGE_KEY)
+  sessionStorage.removeItem(USER_STORAGE_KEY)
+  storage?.setItem(USER_STORAGE_KEY, JSON.stringify(profile))
 }
 
-export function setSession(newToken: string, rawUser: Partial<UserProfile> & { id: string; name: string; email: string }, remember = true) {
+export function setSession(newToken: string, rawUser: RawUser, remember = true) {
   token.value = newToken
   storeToken(newToken, remember)
-  persistUser(normalizeUser({ ...user.value, ...rawUser }))
+  persistUser(normalizeUser(rawUser))
+}
+
+export function renewSessionToken(newToken: string) {
+  token.value = newToken
+  replaceStoredToken(newToken)
 }
 
 export function clearSession() {
   token.value = ''
   user.value = null
   clearStoredToken()
+  clearRecentSearches()
+  clearReaderPositions()
 }
 
 export async function loadUser() {

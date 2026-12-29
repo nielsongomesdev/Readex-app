@@ -10,6 +10,7 @@ import { firstName } from '@/store/userStore'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BookCover from '@/components/ui/BookCover.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import LoadingState from '@/components/ui/LoadingState.vue'
 import RichText from '@/components/ui/RichText.vue'
 import AiBadge from '@/components/ui/AiBadge.vue'
 import MascotImage from '@/components/ui/MascotImage.vue'
@@ -21,7 +22,7 @@ type AiTab = 'assistente' | 'perfil' | 'recomendacoes'
 
 const route = useRoute()
 const router = useRouter()
-const { status: aiStatus, ready: aiReady } = useAiStatus()
+const { status: aiStatus, failed: aiStatusFailed } = useAiStatus()
 const { confirm: confirmDialog } = useConfirm()
 
 const assistant = useAssistant()
@@ -92,8 +93,8 @@ watch(activeTab, (tab) => {
   if (tab === 'assistente') scrollToEnd()
 })
 
-onMounted(async () => {
-  await aiReady
+const loadSections = async () => {
+  await useAiStatus().ready
   if (!aiEnabled.value) return
   if (hasFeature('assistant')) {
     await assistant.loadHistory()
@@ -101,7 +102,9 @@ onMounted(async () => {
   }
   if (activeTab.value === 'perfil' && hasFeature('profile')) readingProfile.load()
   if (activeTab.value === 'recomendacoes' && hasFeature('recommendations')) recommendations.load()
-})
+}
+
+onMounted(loadSections)
 </script>
 
 <template>
@@ -437,5 +440,16 @@ onMounted(async () => {
         </div>
       </section>
     </template>
+
+    <EmptyState
+      v-else-if="aiStatusFailed"
+      title="Não foi possível carregar o Readex AI."
+      description="Verifique sua conexão e tente novamente em instantes."
+      :image="mascotAi"
+    >
+      <button type="button" class="btn btn-primary btn-sm" @click="loadSections">Tentar novamente</button>
+    </EmptyState>
+
+    <LoadingState v-else label="Carregando o Readex AI..." />
   </div>
 </template>

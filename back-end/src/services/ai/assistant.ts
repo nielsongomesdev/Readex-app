@@ -3,7 +3,6 @@ import { AppError } from "../../lib/errors.js";
 import type { JsonSchema } from "../../lib/ai/provider.js";
 import {
   SYSTEM_BASE,
-  assertWithinLimits,
   bookSuggestionItemSchema,
   dados,
   describePreferences,
@@ -13,7 +12,7 @@ import {
   isRecord,
   loadReaderContext,
   parseBookSuggestions,
-  recordUsage,
+  reserveUsage,
   requireProvider,
   sanitizeForPrompt,
   shelfTitles,
@@ -116,7 +115,7 @@ export async function sendAssistantMessage(userId: string, rawMessage: string) {
   }
 
   const provider = requireProvider();
-  await assertWithinLimits(userId);
+  await reserveUsage("assistant", userId, provider);
 
   const existing = await findLatestConversation(userId);
   const history = existing
@@ -192,8 +191,6 @@ export async function sendAssistantMessage(userId: string, rawMessage: string) {
     }),
     prisma.aiConversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }),
   ]);
-
-  await recordUsage("assistant", userId, provider);
 
   return {
     conversationId,

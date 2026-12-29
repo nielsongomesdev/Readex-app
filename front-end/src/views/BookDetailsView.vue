@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
 import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
@@ -182,7 +182,7 @@ const fetchInsight = async (refresh = false) => {
 }
 
 const updateShelf = async (status: ShelfStatus) => {
-  if (!book.value || savingShelf.value) return
+  if (!book.value || savingShelf.value || status === shelfStatus.value) return
   savingShelf.value = true
   try {
     await ensureRegistered()
@@ -257,7 +257,6 @@ const load = async () => {
 }
 
 onMounted(load)
-watch(bookId, load)
 </script>
 
 <template>
@@ -283,7 +282,7 @@ watch(bookId, load)
     </div>
 
     <EmptyState v-else-if="!book" title="Não conseguimos abrir este livro." :description="errorMessage" :image="mascotReading">
-      <button type="button" class="btn btn-primary btn-sm" @click="fetchBook">Tentar novamente</button>
+      <button type="button" class="btn btn-primary btn-sm" @click="load">Tentar novamente</button>
       <RouterLink to="/explorar" class="btn btn-secondary btn-sm">Voltar ao Explorar</RouterLink>
     </EmptyState>
 

@@ -3,14 +3,13 @@ import type { JsonSchema } from "../../lib/ai/provider.js";
 import {
   CACHE_TTL_MS,
   SYSTEM_BASE,
-  assertWithinLimits,
   describePreferences,
   describeReviews,
   describeShelf,
   invalidOutput,
   isRecord,
   loadReaderContext,
-  recordUsage,
+  reserveUsage,
   requireProvider,
   shelfSignature,
   stringField,
@@ -159,7 +158,7 @@ export async function getReadingProfile(userId: string, forceRefresh = false) {
   }
 
   const provider = requireProvider();
-  await assertWithinLimits(userId);
+  await reserveUsage("profile", userId, provider);
 
   const raw = await provider.generateJson({
     systemInstruction: `${SYSTEM_BASE} Você vai descrever o perfil literário de um leitor. Toda frase precisa se apoiar em um dado concreto da lista (um título, autor, categoria, status, nota ou comentário). É proibido inventar estatísticas, inferir hábitos que não aparecem nos dados ou usar frases genéricas que serviriam para qualquer pessoa. Fale com o leitor na segunda pessoa (você).`,
@@ -188,8 +187,6 @@ export async function getReadingProfile(userId: string, forceRefresh = false) {
     update: { provider: provider.name, model: provider.model, signature, content: profile as object },
     create: { userId, provider: provider.name, model: provider.model, signature, content: profile as object },
   });
-
-  await recordUsage("profile", userId, provider);
 
   return { status: "ready" as const, stats, profile, cached: false, generatedAt: saved.updatedAt, minimum };
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import { useReadingTimer } from './useReadingTimer'
 
 describe('useReadingTimer', () => {
@@ -31,5 +32,27 @@ describe('useReadingTimer', () => {
     expect(timer.elapsedSeconds.value).toBe(0)
     expect(timer.startPage.value).toBe(42)
     expect(timer.formatted.value).toBe('00:00')
+  })
+
+  it('para o intervalo quando o escopo que criou o cronômetro termina', () => {
+    const scope = effectScope()
+    const timer = scope.run(() => useReadingTimer())
+    timer?.start()
+    expect(vi.getTimerCount()).toBe(1)
+
+    scope.stop()
+
+    expect(vi.getTimerCount()).toBe(0)
+    expect(timer?.running.value).toBe(false)
+  })
+
+  it('conta pelo relógio mesmo quando o navegador atrasa os ticks', () => {
+    const timer = useReadingTimer()
+    timer.start()
+
+    vi.setSystemTime(Date.now() + 60_000)
+    vi.advanceTimersByTime(1_000)
+
+    expect(timer.elapsedSeconds.value).toBe(61)
   })
 })

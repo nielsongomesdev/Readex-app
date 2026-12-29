@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { avatarUrl, bio, deleteAccount, favoriteGenres, handle, logout, monthlyGoal, name, updateProfile, user } from '@/store/userStore'
+import {
+  avatarUrl,
+  bio,
+  deleteAccount,
+  favoriteGenres,
+  handle,
+  logout,
+  monthlyGoal,
+  name,
+  renewSessionToken,
+  updateProfile,
+  user,
+} from '@/store/userStore'
 import { getApiErrorMessage } from '@/services/api'
 import { usersApi } from '@/services/users'
 import { aiApi, useAiStatus } from '@/services/ai'
@@ -197,7 +209,8 @@ const savePassword = async () => {
 
   savingPassword.value = true
   try {
-    await usersApi.changePassword({ currentPassword: currentPassword.value, newPassword: newPassword.value })
+    const res = await usersApi.changePassword({ currentPassword: currentPassword.value, newPassword: newPassword.value })
+    if (res.data?.token) renewSessionToken(res.data.token)
     currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''

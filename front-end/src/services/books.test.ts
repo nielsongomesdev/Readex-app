@@ -61,4 +61,9 @@ describe('stripHtml', () => {
   it('remove tags mantendo o texto', () => {
     expect(stripHtml('<b>Olá</b> <i>mundo</i>')).toBe('Olá mundo')
   })
+
+  it('separa parágrafos e quebras de linha em vez de colar o texto', () => {
+    expect(stripHtml('<p>A.</p><p>B.</p>')).toBe('A.\nB.')
+    expect(stripHtml('fim.<br>Começo<br />Outro')).toBe('fim.\nComeço\nOutro')
+  })
 })

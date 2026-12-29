@@ -3,11 +3,10 @@ import { AppError } from "../../lib/errors.js";
 import type { JsonSchema } from "../../lib/ai/provider.js";
 import {
   SYSTEM_BASE,
-  assertWithinLimits,
   dados,
   invalidOutput,
   isRecord,
-  recordUsage,
+  reserveUsage,
   requireProvider,
   sanitizeForPrompt,
   stringListField,
@@ -83,7 +82,7 @@ export async function assistReview(userId: string, input: ReviewAssistInput) {
   }
 
   const provider = requireProvider();
-  await assertWithinLimits(userId);
+  await reserveUsage("review_assist", userId, provider);
 
   const bookLines = [
     `Livro: ${dados(book.title, 200)}`,
@@ -104,7 +103,6 @@ export async function assistReview(userId: string, input: ReviewAssistInput) {
       schema: questionsSchema,
     });
     const questions = parseQuestions(raw);
-    await recordUsage("review_assist", userId, provider);
     return { mode: "questions" as const, questions };
   }
 
@@ -114,6 +112,5 @@ export async function assistReview(userId: string, input: ReviewAssistInput) {
     schema: polishSchema,
   });
   const result = parsePolish(raw);
-  await recordUsage("review_assist", userId, provider);
   return { mode: "polish" as const, ...result };
 }

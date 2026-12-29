@@ -5,6 +5,7 @@ import fastifyJwt from "@fastify/jwt";
 import fastifyRateLimit from "@fastify/rate-limit";
 import { errorHandler } from "./lib/errors.js";
 import { checkDatabaseConnection } from "./lib/prisma.js";
+import { clientAddress } from "./lib/client-address.js";
 import { userRoutes } from "./routes/user.routes.js";
 import { bookRoutes } from "./routes/book.routes.js";
 import { shelfRoutes } from "./routes/shelf.routes.js";
@@ -26,12 +27,14 @@ const SECURITY_HEADERS: Record<string, string> = {
 export interface BuildAppOptions {
   logger?: boolean;
   rateLimitMax?: number;
+  trustProxy?: boolean;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const trustProxy = options.trustProxy ?? env.trustProxy;
   const app = Fastify({
     logger: options.logger ?? true,
-    trustProxy: env.trustProxy,
+    trustProxy,
     bodyLimit: 256 * 1024,
   });
 
@@ -58,6 +61,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     global: true,
     max: options.rateLimitMax ?? 300,
     timeWindow: "1 minute",
+    keyGenerator: (request) => clientAddress(request, trustProxy),
   });
 
   await app.register(fastifyJwt, {

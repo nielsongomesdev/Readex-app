@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { UserService, type UpdateProfileInput } from "../services/user.service.js";
+import { signSession } from "../lib/session.js";
 
 interface CreateUserBody {
   name: string;
@@ -10,11 +11,6 @@ interface CreateUserBody {
 interface LoginBody {
   email: string;
   password: string;
-}
-
-interface VerifyBody {
-  email: string;
-  code: string;
 }
 
 interface ChangePasswordBody {
@@ -34,11 +30,6 @@ export class UserController {
     return reply.status(201).send(user);
   };
 
-  verify = async (request: FastifyRequest<{ Body: VerifyBody }>, reply: FastifyReply) => {
-    await this.userService.verifyUser(request.body.email, request.body.code);
-    return reply.status(200).send({ message: "E-mail verificado com sucesso!" });
-  };
-
   list = async (_request: FastifyRequest, reply: FastifyReply) => {
     const users = await this.userService.getAllUsers();
     return reply.status(200).send(users);
@@ -51,10 +42,7 @@ export class UserController {
 
   login = async (request: FastifyRequest<{ Body: LoginBody }>, reply: FastifyReply) => {
     const user = await this.userService.login(request.body.email, request.body.password);
-    const token = await reply.jwtSign(
-      { name: user.name, email: user.email },
-      { sign: { sub: user.id, expiresIn: "7d" } }
-    );
+    const token = await signSession(reply, user);
 
     return reply.status(200).send({
       user: { id: user.id, name: user.name, email: user.email },
@@ -83,8 +71,12 @@ export class UserController {
   };
 
   changePassword = async (request: FastifyRequest<{ Body: ChangePasswordBody }>, reply: FastifyReply) => {
-    await this.userService.changePassword(request.user.sub, request.body.currentPassword, request.body.newPassword);
-    return reply.status(204).send();
+    const user = await this.userService.changePassword(
+      request.user.sub,
+      request.body.currentPassword,
+      request.body.newPassword
+    );
+    return reply.status(200).send({ token: await signSession(reply, user) });
   };
 
   deleteAccount = async (request: FastifyRequest, reply: FastifyReply) => {

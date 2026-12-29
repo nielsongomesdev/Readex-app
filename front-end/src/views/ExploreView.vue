@@ -9,13 +9,14 @@ import BookCover from '@/components/ui/BookCover.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import StarRating from '@/components/ui/StarRating.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import { RECENT_SEARCHES_KEY } from '@/lib/recentSearches'
 import mascotSearch from '@/assets/images/mascote-4.png'
 
 const route = useRoute()
 const router = useRouter()
 
-const RECENT_KEY = 'recent-searches'
 const RECENT_LIMIT = 6
+const SEARCH_DEBOUNCE_MS = 400
 
 const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const results = ref<BookSummary[]>([])
@@ -41,7 +42,7 @@ const categories: { label: string; query: string }[] = [
 
 const loadRecentSearches = (): string[] => {
   try {
-    const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    const saved = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) || '[]')
     return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string').slice(0, RECENT_LIMIT) : []
   } catch {
     return []
@@ -52,7 +53,7 @@ const recentSearches = ref<string[]>(loadRecentSearches())
 
 const saveRecentSearches = () => {
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(recentSearches.value))
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recentSearches.value))
   } catch {
     return
   }
@@ -70,13 +71,19 @@ const removeSearch = (term: string) => {
 
 let requestId = 0
 
+const resetSearch = () => {
+  requestId++
+  loading.value = false
+  results.value = []
+  hasSearched.value = false
+  errorMessage.value = ''
+  selectedCategory.value = ''
+}
+
 const runSearch = async (term: string, label = '') => {
   const query = term.trim()
   if (!query) {
-    results.value = []
-    hasSearched.value = false
-    errorMessage.value = ''
-    selectedCategory.value = ''
+    resetSearch()
     return
   }
 
@@ -102,12 +109,14 @@ const runSearch = async (term: string, label = '') => {
 
 let debounce: number | undefined
 watch(searchQuery, (value) => {
-  selectedCategory.value = ''
   window.clearTimeout(debounce)
+  const clearedBySelectingCategory = !value && Boolean(selectedCategory.value)
+  if (clearedBySelectingCategory) return
+  selectedCategory.value = ''
   debounce = window.setTimeout(() => {
     runSearch(value)
     router.replace({ query: value.trim() ? { q: value.trim() } : {} })
-  }, 400)
+  }, SEARCH_DEBOUNCE_MS)
 })
 
 const submitSearch = () => {
@@ -117,10 +126,7 @@ const submitSearch = () => {
 
 const clearSearch = () => {
   searchQuery.value = ''
-  results.value = []
-  hasSearched.value = false
-  errorMessage.value = ''
-  selectedCategory.value = ''
+  resetSearch()
 }
 
 const selectRecent = (term: string) => {
@@ -131,6 +137,7 @@ const selectCategory = (category: { label: string; query: string }) => {
   window.clearTimeout(debounce)
   searchQuery.value = ''
   selectedCategory.value = category.label
+  router.replace({ query: {} })
   runSearch(category.query, category.label)
 }
 
@@ -175,6 +182,8 @@ const fetchOpenLibrary = async (page = 1) => {
     loadingOpenLibrary.value = false
   }
 }
+
+const retryOpenLibrary = () => fetchOpenLibrary(openLibrary.value.length ? openLibraryPage.value + 1 : 1)
 
 onMounted(() => {
   fetchHighlights()
@@ -228,10 +237,8 @@ onBeforeUnmount(() => {
           <div v-for="n in 6" :key="n" class="space-y-2"><div class="skeleton aspect-[2/3] w-full"></div><div class="skeleton h-3 w-3/4"></div></div>
         </div>
 
-        <p v-else-if="openLibraryError" role="alert" class="text-xs font-semibold text-danger">{{ openLibraryError }}</p>
-
         <template v-else>
-          <div class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+          <div v-if="openLibrary.length" class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
             <RouterLink
               v-for="(item, index) in openLibrary"
               :key="item.id"
@@ -244,7 +251,11 @@ onBeforeUnmount(() => {
               <span class="truncate text-[11px] font-semibold text-fg-muted">{{ item.author }}</span>
             </RouterLink>
           </div>
-          <div v-if="openLibraryHasMore" class="flex justify-center">
+          <div v-if="openLibraryError" class="flex flex-wrap items-center gap-3">
+            <p role="alert" class="text-xs font-semibold text-danger">{{ openLibraryError }}</p>
+            <button type="button" :disabled="loadingOpenLibrary" class="btn btn-secondary btn-sm" @click="retryOpenLibrary">Tentar novamente</button>
+          </div>
+          <div v-else-if="openLibraryHasMore" class="flex justify-center">
             <button type="button" :disabled="loadingOpenLibrary" class="btn btn-secondary btn-sm" @click="fetchOpenLibrary(openLibraryPage + 1)">
               {{ loadingOpenLibrary ? 'Carregando...' : 'Ver mais clássicos' }}
             </button>

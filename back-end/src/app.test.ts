@@ -125,6 +125,28 @@ describe("perfil", () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it("trocar a senha encerra as sessões antigas e devolve um token novo", async () => {
+    const user = await registerAndLogin("dora");
+    const newPassword = `${PASSWORD}-nova`;
+
+    const changed = await app.inject({
+      method: "PATCH",
+      url: "/users/me/password",
+      headers: auth(user),
+      payload: { currentPassword: PASSWORD, newPassword },
+    });
+    expect(changed.statusCode).toBe(200);
+    const freshToken = changed.json<{ token: string }>().token;
+
+    const withOldToken = await app.inject({ method: "GET", url: "/users/me", headers: auth(user) });
+    expect(withOldToken.statusCode).toBe(401);
+
+    const withNewToken = await app.inject({ method: "GET", url: "/users/me", headers: { authorization: `Bearer ${freshToken}` } });
+    expect(withNewToken.statusCode).toBe(200);
+
+    await app.inject({ method: "DELETE", url: "/users/me", headers: { authorization: `Bearer ${freshToken}` } });
+  });
 });
 
 describe("livros e estante", () => {

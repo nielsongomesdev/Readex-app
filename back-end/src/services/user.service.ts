@@ -1,12 +1,14 @@
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
-import { UserRepository, type CreateUserData } from "../repositories/user.repository.js";
+import { UserRepository } from "../repositories/user.repository.js";
 import { AppError } from "../lib/errors.js";
 import { env } from "../lib/env.js";
 import { sendMail } from "../lib/mailer.js";
 
 const PASSWORD_MIN_LENGTH = 8;
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const RESET_RESEND_INTERVAL_MS = 2 * 60 * 1000;
+const BCRYPT_ROUNDS = 10;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HANDLE_REGEX = /^[a-z0-9_.]{3,30}$/;
 const AVATAR_URL_REGEX = /^(preset:[a-z0-9-]{1,30}|data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/;
@@ -16,6 +18,12 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
 const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+export interface SignUpInput {
+  name: string;
+  email: string;
+  password: string;
+}
 
 export interface UpdateProfileInput {
   name?: string;
@@ -28,6 +36,21 @@ export interface UpdateProfileInput {
 
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function resetRequestedRecently(expiresAt: Date | null): boolean {
+  if (!expiresAt) return false;
+  const requestedAt = expiresAt.getTime() - RESET_TOKEN_TTL_MS;
+  return Date.now() - requestedAt < RESET_RESEND_INTERVAL_MS;
+}
+
+function passwordResetEmail(name: string, resetUrl: string): string {
+  return `
+        <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
+        <p>Recebemos um pedido para redefinir a senha da sua conta no Readex.</p>
+        <p><a href="${resetUrl}">Clique aqui para criar uma nova senha</a>. O link vale por 1 hora.</p>
+        <p>Se você não fez este pedido, ignore este e-mail.</p>
+      `;
 }
 
 export function normalizeHandle(value: string): string {
@@ -49,11 +72,7 @@ export function normalizeGenres(values: string[]): string[] {
 }
 
 export class UserService {
-  private userRepository: UserRepository;
-
-  constructor() {
-    this.userRepository = new UserRepository();
-  }
+  constructor(private userRepository: UserRepository = new UserRepository()) {}
 
   private assertValidPassword(password: string) {
     if (typeof password !== "string" || password.length < PASSWORD_MIN_LENGTH) {
@@ -64,7 +83,7 @@ export class UserService {
     }
   }
 
-  async createUser(data: CreateUserData) {
+  async createUser(data: SignUpInput) {
     const name = data.name.trim();
     const email = data.email.trim().toLowerCase();
 
@@ -83,25 +102,10 @@ export class UserService {
       throw new AppError("Este e-mail já está em uso.", 409);
     }
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
-    const user = await this.userRepository.create({ name, email, password: hashedPassword });
+    const hashedPassword = await bcrypt.hash(data.password, BCRYPT_ROUNDS);
+    const user = await this.userRepository.create({ name, email, password: hashedPassword, isVerified: false });
 
     return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
-  }
-
-  async verifyUser(email: string, code: string) {
-    const user = await this.userRepository.findByEmail(email.trim().toLowerCase());
-
-    if (!user) {
-      throw new AppError("Usuário não encontrado.", 404);
-    }
-
-    if (!user.verificationCode || user.verificationCode !== code) {
-      throw new AppError("Código de verificação incorreto.");
-    }
-
-    await this.userRepository.updateVerification(user.id, true, null);
-    return true;
   }
 
   async getAllUsers() {
@@ -140,7 +144,7 @@ export class UserService {
 
   async requestPasswordReset(email: string) {
     const user = await this.userRepository.findByEmail(email.trim().toLowerCase());
-    if (!user) return;
+    if (!user || resetRequestedRecently(user.passwordResetExpiresAt)) return;
 
     const token = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
@@ -152,15 +156,13 @@ export class UserService {
       console.info(`[auth] Link de redefinição de senha para ${user.email}: ${resetUrl}`);
     }
 
-    await sendMail({
+    void sendMail({
       to: user.email,
       subject: "Redefinição de senha - Readex",
-      html: `
-        <p>Olá, <strong>${escapeHtml(user.name)}</strong>!</p>
-        <p>Recebemos um pedido para redefinir a senha da sua conta no Readex.</p>
-        <p><a href="${resetUrl}">Clique aqui para criar uma nova senha</a>. O link vale por 1 hora.</p>
-        <p>Se você não fez este pedido, ignore este e-mail.</p>
-      `,
+      html: passwordResetEmail(user.name, resetUrl),
+    }).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error("[auth] Falha ao enviar o e-mail de redefinição de senha", { userId: user.id, reason });
     });
   }
 
@@ -172,8 +174,8 @@ export class UserService {
       throw new AppError("Link de redefinição inválido ou expirado. Solicite um novo.", 400);
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await this.userRepository.updatePassword(user.id, hashedPassword);
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    await this.userRepository.completePasswordReset(user.id, hashedPassword);
   }
 
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
@@ -192,8 +194,8 @@ export class UserService {
       throw new AppError("A nova senha deve ser diferente da atual.");
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await this.userRepository.updatePassword(userId, hashedPassword);
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    return this.userRepository.updatePassword(userId, hashedPassword);
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput) {
