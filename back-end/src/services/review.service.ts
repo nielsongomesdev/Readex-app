@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
+import { withAvatarReference, type AvatarOwner } from "../lib/avatar.js";
 
 interface ReviewInput {
   userId: string;
@@ -16,10 +17,14 @@ export interface ReviewFilters {
 }
 
 const reviewInclude = {
-  user: { select: { id: true, name: true, avatarUrl: true } },
+  user: { select: { id: true, name: true, avatarUrl: true, updatedAt: true } },
   book: { select: { id: true, title: true, author: true, coverUrl: true } },
   likes: { select: { userId: true } },
 } as const;
+
+function presentReview<T extends { user: AvatarOwner }>(review: T) {
+  return { ...review, user: withAvatarReference(review.user) };
+}
 
 export async function saveReview(data: ReviewInput) {
   const book = await prisma.book.findUnique({ where: { id: data.bookId }, select: { id: true } });
@@ -38,7 +43,7 @@ export async function saveReview(data: ReviewInput) {
       data: { rating: data.rating, comment: data.comment },
       include: reviewInclude,
     });
-    return { review, created: false };
+    return { review: presentReview(review), created: false };
   }
 
   const review = await prisma.review.create({
@@ -50,7 +55,7 @@ export async function saveReview(data: ReviewInput) {
     },
     include: reviewInclude,
   });
-  return { review, created: true };
+  return { review: presentReview(review), created: true };
 }
 
 export async function getReviews(filters: ReviewFilters = {}) {
@@ -59,12 +64,13 @@ export async function getReviews(filters: ReviewFilters = {}) {
   if (filters.userId) where.userId = filters.userId;
   if (filters.followerId) where.user = { followers: { some: { followerId: filters.followerId } } };
 
-  return prisma.review.findMany({
+  const reviews = await prisma.review.findMany({
     where,
     include: reviewInclude,
     orderBy: { createdAt: "desc" },
     take: Math.min(Math.max(filters.limit ?? 50, 1), 100),
   });
+  return reviews.map(presentReview);
 }
 
 async function findOwnedReview(reviewId: string, userId: string) {
@@ -80,11 +86,12 @@ async function findOwnedReview(reviewId: string, userId: string) {
 
 export async function updateReview(reviewId: string, userId: string, rating: number, comment: string | null) {
   await findOwnedReview(reviewId, userId);
-  return prisma.review.update({
+  const review = await prisma.review.update({
     where: { id: reviewId },
     data: { rating, comment },
     include: reviewInclude,
   });
+  return presentReview(review);
 }
 
 export async function deleteReview(reviewId: string, userId: string) {

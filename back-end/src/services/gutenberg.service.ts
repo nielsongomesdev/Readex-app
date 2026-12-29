@@ -1,5 +1,6 @@
 import { AppError } from "../lib/errors.js";
 import type { Volume } from "./catalog.service.js";
+import { OutageGuard } from "../lib/outage-guard.js";
 import { snapshotBook, snapshotPopular, snapshotSearch } from "./gutenberg-snapshot.js";
 
 export const GUTENBERG_ID = /^PG(\d{1,8})$/;
@@ -77,6 +78,8 @@ function unavailable(): AppError {
 }
 
 const GUTENDEX_TIMEOUT_MS = 8000;
+const GUTENDEX_PAUSE_AFTER_FAILURE_MS = 5 * 60 * 1000;
+const gutendexOutage = new OutageGuard(GUTENDEX_PAUSE_AFTER_FAILURE_MS);
 
 async function fetchWithTimeout(url: string, timeout = REQUEST_TIMEOUT_MS): Promise<Response> {
   try {
@@ -89,8 +92,18 @@ async function fetchWithTimeout(url: string, timeout = REQUEST_TIMEOUT_MS): Prom
   }
 }
 
+async function requestGutendex(url: string): Promise<Response> {
+  if (gutendexOutage.isPaused) throw unavailable();
+  try {
+    return await fetchWithTimeout(url, GUTENDEX_TIMEOUT_MS);
+  } catch (error) {
+    gutendexOutage.pause();
+    throw error;
+  }
+}
+
 async function fetchGutendex<T>(url: string): Promise<T | null> {
-  const response = await fetchWithTimeout(url, GUTENDEX_TIMEOUT_MS);
+  const response = await requestGutendex(url);
   if (response.status === 404) return null;
   if (!response.ok) throw unavailable();
   try {
@@ -151,10 +164,15 @@ export async function listPopularGutendex(language: string, page: number, topic?
     rememberBooks(books);
     return { books, hasMore: Boolean(result?.next), source: "live" };
   } catch (error) {
-    const fallback = snapshotPopular(language, page, topic);
+    const fallback = listPopularSnapshot(language, page, topic);
     if (!fallback) throw error;
-    return { ...fallback, source: "snapshot" };
+    return fallback;
   }
+}
+
+export function listPopularSnapshot(language: string, page: number, topic?: string): PopularPage | null {
+  const snapshot = snapshotPopular(language, page, topic);
+  return snapshot ? { ...snapshot, source: "snapshot" } : null;
 }
 
 export function textFormatUrl(book: GutendexBook): string | null {

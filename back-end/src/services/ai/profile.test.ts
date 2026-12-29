@@ -25,10 +25,10 @@ describe("computeProfileStats", () => {
       { title: "1984", author: "George Orwell", rating: 4, comment: "Bom", createdAt: new Date() },
     ],
     shelf: [
-      { bookId: "1", title: "Duna", author: "Frank Herbert", status: "Lido", pagesRead: 600, pageCount: 600, categories: ["Ficção científica"], updatedAt: new Date() },
-      { bookId: "2", title: "1984", author: "George Orwell", status: "Lido", pagesRead: 300, pageCount: 300, categories: ["Ficção científica", "Distopia"], updatedAt: new Date() },
-      { bookId: "3", title: "O Hobbit", author: "J. R. R. Tolkien", status: "Lendo", pagesRead: 50, pageCount: 300, categories: ["Fantasia"], updatedAt: new Date() },
-      { bookId: "4", title: "Filhos de Duna", author: "Frank Herbert", status: "Quero Ler", pagesRead: 0, pageCount: null, categories: [], updatedAt: new Date() },
+      { bookId: "1", title: "Duna", author: "Frank Herbert", status: "Lido", pagesRead: 600, pageCount: 600, categories: ["Ficção científica"], updatedAt: new Date(), finishedAt: null },
+      { bookId: "2", title: "1984", author: "George Orwell", status: "Lido", pagesRead: 300, pageCount: 300, categories: ["Ficção científica", "Distopia"], updatedAt: new Date(), finishedAt: null },
+      { bookId: "3", title: "O Hobbit", author: "J. R. R. Tolkien", status: "Lendo", pagesRead: 50, pageCount: 300, categories: ["Fantasia"], updatedAt: new Date(), finishedAt: null },
+      { bookId: "4", title: "Filhos de Duna", author: "Frank Herbert", status: "Quero Ler", pagesRead: 0, pageCount: null, categories: [], updatedAt: new Date(), finishedAt: null },
     ],
   };
 

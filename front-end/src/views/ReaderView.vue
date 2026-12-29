@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-h-dvh flex-col bg-bg text-fg">
-    <header v-if="!focusMode" class="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-border bg-surface/90 px-3 backdrop-blur-md md:px-6">
+    <header v-if="!focusMode" class="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-border/60 bg-surface/80 px-3 backdrop-blur-xl md:px-6">
       <button type="button" class="btn btn-ghost btn-sm -ml-1 text-fg" aria-label="Sair da sessão de leitura" @click="exit">
         <AppIcon name="arrow-left" class="h-5 w-5" />
         <span class="hidden sm:inline">Voltar ao livro</span>

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
 import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
 import { reviewsApi, type Review } from '@/services/reviews'
-import { shelfApi, type ShelfItem } from '@/services/shelf'
+import { shelfApi, finishedDate, type ShelfItem } from '@/services/shelf'
 import { aiApi, useAiStatus, type ReviewAssistResult } from '@/services/ai'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
@@ -195,7 +195,7 @@ onMounted(load)
             </div>
             <div>
               <dt class="font-semibold uppercase tracking-wide text-fg-muted">{{ shelfItem.status === 'Lido' ? 'Concluído' : 'Atualizado' }}</dt>
-              <dd class="mt-1 font-bold text-fg">{{ formatDate(shelfItem.updatedAt) }}</dd>
+              <dd class="mt-1 font-bold text-fg">{{ formatDate(shelfItem.status === 'Lido' ? finishedDate(shelfItem) : shelfItem.updatedAt) }}</dd>
             </div>
           </dl>
         </section>

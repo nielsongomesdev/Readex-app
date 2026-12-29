@@ -94,4 +94,5 @@ export async function userRoutes(app: FastifyInstance) {
   );
   app.delete("/users/me", { onRequest: authenticate }, userController.deleteAccount);
   app.get<{ Params: { id: string } }>("/users/:id", { schema: userParamsSchema, onRequest: authenticate }, userController.getPublic);
+  app.get<{ Params: { id: string } }>("/users/:id/avatar", { schema: userParamsSchema }, userController.getAvatar);
 }

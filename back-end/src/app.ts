@@ -42,7 +42,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   app.addHook("onSend", async (request, reply) => {
     for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-      reply.header(header, value);
+      if (!reply.hasHeader(header)) reply.header(header, value);
     }
     if (env.isProduction) {
       reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");

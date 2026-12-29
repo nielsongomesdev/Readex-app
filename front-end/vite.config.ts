@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/google[a-z0-9]+\.html$/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/google[a-z0-9]+\.html$/, /^\/sample-viewer\.html$/],
           runtimeCaching: buildRuntimeCaching(apiUrl),
         },
         devOptions: {

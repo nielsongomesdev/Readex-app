@@ -1,7 +1,11 @@
 import { BookRepository, type BookFields, type UpsertBookData } from "../repositories/book.repository.js";
 import { AppError } from "../lib/errors.js";
+import { getCatalogVolume, type Volume } from "./catalog.service.js";
 
 const COVER_URL_REGEX = /^https:\/\/\S+$/;
+const LINE_BREAK_TAGS = /<br\s*\/?>|<\/p>/gi;
+const UNKNOWN_TITLE = "Título desconhecido";
+const UNKNOWN_AUTHOR = "Autor desconhecido";
 const COVER_HOSTS = new Set(["books.google.com", "books.googleusercontent.com", "covers.openlibrary.org", "www.gutenberg.org"]);
 
 function isAllowedCoverHost(url: string): boolean {
@@ -65,6 +69,44 @@ function hasValidCover(coverUrl: string | null): boolean {
   return Boolean(coverUrl && COVER_URL_REGEX.test(coverUrl));
 }
 
+function plainText(html: string): string {
+  return html
+    .replace(LINE_BREAK_TAGS, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+\n/g, "\n")
+    .trim();
+}
+
+function allowedCover(url: string | undefined): string | null {
+  return url && COVER_URL_REGEX.test(url) && isAllowedCoverHost(url) ? url : null;
+}
+
+export function catalogBookFields(volume: Volume): BookFields {
+  const info = volume.volumeInfo;
+  const year = Number.parseInt(info.publishedDate?.slice(0, 4) ?? "", 10);
+  return toBookFields({
+    title: info.title || UNKNOWN_TITLE,
+    author: info.authors?.[0] || UNKNOWN_AUTHOR,
+    description: info.description ? plainText(info.description) : null,
+    coverUrl: allowedCover(info.imageLinks?.thumbnail),
+    pageCount: info.pageCount ?? null,
+    publisher: info.publisher ?? null,
+    publishedYear: Number.isFinite(year) ? year : null,
+    categories: info.categories,
+  });
+}
+
+function hasMissingFields(book: BookFields): boolean {
+  return (
+    !book.description ||
+    !hasValidCover(book.coverUrl) ||
+    !book.pageCount ||
+    !book.publisher ||
+    !book.publishedYear ||
+    book.categories.length === 0
+  );
+}
+
 export function missingFields(existing: BookFields, incoming: BookFields): Partial<BookFields> {
   const patch: Partial<BookFields> = {};
   if (!existing.description && incoming.description) patch.description = incoming.description;
@@ -76,28 +118,37 @@ export function missingFields(existing: BookFields, incoming: BookFields): Parti
   return patch;
 }
 
-export class BookService {
-  private bookRepository: BookRepository;
+type ExistingBook = NonNullable<Awaited<ReturnType<BookRepository["findById"]>>>;
 
-  constructor() {
-    this.bookRepository = new BookRepository();
-  }
+export class BookService {
+  constructor(
+    private bookRepository: BookRepository = new BookRepository(),
+    private loadCatalogVolume: (id: string) => Promise<Volume> = getCatalogVolume
+  ) {}
 
   async upsertBook(data: UpsertBookData) {
-    const fields = toBookFields(data);
-    const id = data.id?.trim() || undefined;
-
-    if (id) {
-      const existing = await this.bookRepository.findById(id);
-      if (existing) {
-        const patch = missingFields(existing, fields);
-        const book = Object.keys(patch).length ? await this.bookRepository.fillMissing(id, patch) : existing;
-        return { book, created: false };
-      }
+    const id = data.id?.trim();
+    if (!id) {
+      return { book: await this.bookRepository.create(undefined, toBookFields(data)), created: true };
     }
 
-    const book = await this.bookRepository.create(id, fields);
-    return { book, created: true };
+    const existing = await this.bookRepository.findById(id);
+    if (existing) {
+      return { book: await this.completeFromCatalog(existing), created: false };
+    }
+
+    const fields = catalogBookFields(await this.loadCatalogVolume(id));
+    return { book: await this.bookRepository.create(id, fields), created: true };
+  }
+
+  private async completeFromCatalog(existing: ExistingBook) {
+    if (!hasMissingFields(existing)) return existing;
+    try {
+      const patch = missingFields(existing, catalogBookFields(await this.loadCatalogVolume(existing.id)));
+      return Object.keys(patch).length ? await this.bookRepository.fillMissing(existing.id, patch) : existing;
+    } catch {
+      return existing;
+    }
   }
 
   async getAllBooks() {

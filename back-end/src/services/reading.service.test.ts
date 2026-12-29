@@ -15,6 +15,7 @@ const gutenberg = vi.hoisted(() => ({
   getGutendexBook: vi.fn(),
   searchGutendex: vi.fn(),
   listPopularGutendex: vi.fn(),
+  listPopularSnapshot: vi.fn(),
 }));
 vi.mock("./gutenberg.service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./gutenberg.service.js")>()),
@@ -130,6 +131,7 @@ describe("biblioteca de domínio público", () => {
 
   beforeEach(() => {
     gutenberg.listPopularGutendex.mockResolvedValue({ books: [], hasMore: false, source: "live" });
+    gutenberg.listPopularSnapshot.mockReturnValue(null);
   });
 
   it("trata o mesmo tema com maiúsculas ou espaços como uma única consulta", async () => {
@@ -150,5 +152,44 @@ describe("biblioteca de domínio público", () => {
     await getPublicDomainLibrary("en", 1, firstTopic);
 
     expect(gutenberg.listPopularGutendex).toHaveBeenCalledTimes(1);
+  });
+
+  it("responde na hora com o acervo embutido enquanto o acervo ao vivo não responde", async () => {
+    gutenberg.listPopularSnapshot.mockReturnValue({ books: [gutendexBook()], hasMore: false, source: "snapshot" });
+    gutenberg.listPopularGutendex.mockReturnValue(new Promise(() => undefined));
+
+    const library = await getPublicDomainLibrary("pt", 1, "espera");
+
+    expect(library.items.map((item) => item.title)).toEqual(["Dom Casmurro"]);
+  });
+
+  it("troca o acervo embutido pelo acervo ao vivo assim que ele responde", async () => {
+    const liveBook = gutendexBook({ id: 54829, title: "Memórias Póstumas de Brás Cubas" });
+    gutenberg.listPopularSnapshot.mockReturnValue({ books: [gutendexBook()], hasMore: false, source: "snapshot" });
+    gutenberg.listPopularGutendex.mockResolvedValue({ books: [liveBook], hasMore: true, source: "live" });
+
+    await getPublicDomainLibrary("pt", 1, "troca");
+    await vi.waitFor(() => expect(gutenberg.listPopularGutendex).toHaveBeenCalledTimes(1));
+    const refreshed = await getPublicDomainLibrary("pt", 1, "troca");
+
+    expect(refreshed.items.map((item) => item.title)).toEqual(["Memórias Póstumas de Brás Cubas"]);
+    expect(refreshed.hasMore).toBe(true);
+  });
+
+  it("consulta o acervo ao vivo uma única vez quando chegam pedidos simultâneos", async () => {
+    await Promise.all([getPublicDomainLibrary("pt", 1, "juntos"), getPublicDomainLibrary("pt", 1, "juntos")]);
+
+    expect(gutenberg.listPopularGutendex).toHaveBeenCalledTimes(1);
+  });
+
+  it("mantém o acervo embutido quando o acervo ao vivo falha", async () => {
+    gutenberg.listPopularSnapshot.mockReturnValue({ books: [gutendexBook()], hasMore: false, source: "snapshot" });
+    gutenberg.listPopularGutendex.mockRejectedValue(new Error("fora do ar"));
+
+    await getPublicDomainLibrary("pt", 1, "falha");
+    await vi.waitFor(() => expect(gutenberg.listPopularGutendex).toHaveBeenCalledTimes(1));
+    const library = await getPublicDomainLibrary("pt", 1, "falha");
+
+    expect(library.items.map((item) => item.title)).toEqual(["Dom Casmurro"]);
   });
 });

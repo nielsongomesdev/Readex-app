@@ -163,7 +163,7 @@ onMounted(fetchShelf)
               </div>
               <ProgressBar v-if="book.pageCount" :value="book.progress" size="sm" :label="`Progresso de ${book.title}`" :animated="false" />
             </template>
-            <p v-else-if="book.status === 'Lido'" class="text-[11px] font-semibold text-fg-muted">Concluído em {{ formatDate(book.updatedAt) }}</p>
+            <p v-else-if="book.status === 'Lido'" class="text-[11px] font-semibold text-fg-muted">Concluído em {{ formatDate(book.finishedAt) }}</p>
             <p v-else class="text-[11px] font-semibold text-fg-muted">Adicionado em {{ formatDate(book.createdAt) }}</p>
 
             <div class="flex flex-wrap gap-2">

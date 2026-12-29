@@ -4,7 +4,10 @@ import mascot3 from '../assets/images/mascote-3.png'
 import mascot4 from '../assets/images/mascote-4.png'
 import mascot6 from '../assets/images/mascote-6.png'
 
+import { api } from '../services/api'
+
 export const PRESET_PREFIX = 'preset:'
+const HOSTED_AVATAR = /^\/users\/[A-Za-z0-9-]+\/avatar(\?v=[a-z0-9]+)?$/
 
 export const AVATAR_PRESETS: { id: string; src: string; label: string }[] = [
   { id: 'mascot-3', src: mascot3, label: 'Mascote lendo' },
@@ -27,5 +30,6 @@ export function resolveAvatar(value: string | null | undefined): string {
     return AVATAR_PRESETS.find((preset) => preset.id === id)?.src ?? ''
   }
   if (value.startsWith('https://') || value.startsWith('data:image/')) return value
+  if (HOSTED_AVATAR.test(value)) return `${api.defaults.baseURL ?? ''}${value}`
   return ''
 }

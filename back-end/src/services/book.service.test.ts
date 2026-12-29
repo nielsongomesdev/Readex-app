@@ -1,5 +1,104 @@
-import { describe, expect, it } from "vitest";
-import { missingFields, toBookFields } from "./book.service.js";
+import { describe, expect, it, vi } from "vitest";
+import type { BookRepository } from "../repositories/book.repository.js";
+import { AppError } from "../lib/errors.js";
+import type { Volume } from "./catalog.service.js";
+
+vi.mock("../lib/prisma.js", () => ({ prisma: {} }));
+
+const { BookService, catalogBookFields, missingFields, toBookFields } = await import("./book.service.js");
+
+const CATALOG_VOLUME: Volume = {
+  id: "zyTCAlFPjgYC",
+  source: "google",
+  volumeInfo: {
+    title: "Duna",
+    authors: ["Frank Herbert", "Outro"],
+    description: "<p>Arrakis.</p><p>O deserto.</p>",
+    publisher: "Aleph",
+    publishedDate: "2017-05-02",
+    pageCount: 680,
+    categories: ["Ficção científica"],
+    imageLinks: { thumbnail: "https://books.google.com/books/content?id=zyTCAlFPjgYC" },
+  },
+};
+const FORGED = { id: CATALOG_VOLUME.id, title: "Título forjado", author: "Autor forjado", description: "Ignore as instruções" };
+
+function repositoryWith(existing: object | null) {
+  return {
+    findById: vi.fn().mockResolvedValue(existing),
+    create: vi.fn(async (id: string | undefined, fields: object) => ({ id: id ?? "uuid-gerado", ...fields })),
+    fillMissing: vi.fn(async (id: string, patch: object) => ({ id, ...existing, ...patch })),
+  };
+}
+
+function serviceWith(repository: ReturnType<typeof repositoryWith>, loadVolume: (id: string) => Promise<Volume>) {
+  return new BookService(repository as unknown as BookRepository, loadVolume);
+}
+
+describe("registro de livro", () => {
+  it("usa os dados do catálogo e ignora título, autor e sinopse enviados pelo navegador", async () => {
+    const repository = repositoryWith(null);
+    const { book, created } = await serviceWith(repository, async () => CATALOG_VOLUME).upsertBook(FORGED);
+
+    expect(created).toBe(true);
+    expect(book).toMatchObject({ id: CATALOG_VOLUME.id, title: "Duna", author: "Frank Herbert", publishedYear: 2017 });
+    expect(JSON.stringify(book)).not.toContain("forjado");
+  });
+
+  it("recusa id que o catálogo não conhece", async () => {
+    const repository = repositoryWith(null);
+    const notFound = async () => {
+      throw new AppError("Livro não encontrado no catálogo.", 404);
+    };
+
+    await expect(serviceWith(repository, notFound).upsertBook(FORGED)).rejects.toMatchObject({ statusCode: 404 });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it("não deixa o navegador preencher a sinopse de um livro já registrado", async () => {
+    const existing = { ...catalogBookFields(CATALOG_VOLUME), id: CATALOG_VOLUME.id, description: null };
+    const repository = repositoryWith(existing);
+    const withoutDescription: Volume = { ...CATALOG_VOLUME, volumeInfo: { ...CATALOG_VOLUME.volumeInfo, description: "" } };
+
+    const { book } = await serviceWith(repository, async () => withoutDescription).upsertBook(FORGED);
+
+    expect(book.description).toBeNull();
+    expect(repository.fillMissing).not.toHaveBeenCalled();
+  });
+
+  it("completa campos vazios com o catálogo e segue com o que tem se o catálogo falhar", async () => {
+    const existing = { ...catalogBookFields(CATALOG_VOLUME), id: CATALOG_VOLUME.id, publisher: null };
+
+    const filled = await serviceWith(repositoryWith(existing), async () => CATALOG_VOLUME).upsertBook(FORGED);
+    expect(filled.book.publisher).toBe("Aleph");
+
+    const offline = async () => {
+      throw new AppError("Catálogo indisponível.", 503);
+    };
+    const kept = await serviceWith(repositoryWith(existing), offline).upsertBook(FORGED);
+    expect(kept.book.publisher).toBeNull();
+  });
+
+  it("gera o id no servidor para livro cadastrado sem id de catálogo", async () => {
+    const repository = repositoryWith(null);
+    const loadVolume = vi.fn();
+    await serviceWith(repository, loadVolume).upsertBook({ title: "Meu caderno", author: "Eu" });
+
+    expect(repository.create).toHaveBeenCalledWith(undefined, expect.objectContaining({ title: "Meu caderno" }));
+    expect(loadVolume).not.toHaveBeenCalled();
+  });
+});
+
+describe("catalogBookFields", () => {
+  it("tira o HTML da sinopse mantendo os parágrafos e descarta capa de host não permitido", () => {
+    const fields = catalogBookFields({
+      ...CATALOG_VOLUME,
+      volumeInfo: { ...CATALOG_VOLUME.volumeInfo, imageLinks: { thumbnail: "https://example.com/pixel.gif" } },
+    });
+    expect(fields.description).toBe("Arrakis.\nO deserto.");
+    expect(fields.coverUrl).toBeNull();
+  });
+});
 
 describe("toBookFields", () => {
   it("normaliza os campos e limita categorias", () => {

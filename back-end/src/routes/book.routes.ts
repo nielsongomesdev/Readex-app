@@ -9,7 +9,7 @@ const bookSchema = {
     required: ["title", "author"],
     additionalProperties: false,
     properties: {
-      id: { type: "string", minLength: 1, maxLength: 64 },
+      id: { type: "string", minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9_-]+$" },
       title: { type: "string", minLength: 1, maxLength: 300 },
       author: { type: "string", minLength: 1, maxLength: 200 },
       description: { type: ["string", "null"], maxLength: 10000 },

@@ -4,6 +4,8 @@ import { UserRepository } from "../repositories/user.repository.js";
 import { AppError } from "../lib/errors.js";
 import { env } from "../lib/env.js";
 import { sendMail } from "../lib/mailer.js";
+import { monthKey, monthNumber, recentMonthKeys } from "../lib/app-time.js";
+import { decodeInlineAvatar, withAvatarReference } from "../lib/avatar.js";
 
 const PASSWORD_MIN_LENGTH = 8;
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -17,6 +19,7 @@ const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
+const STATS_MONTHS = 6;
 const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
 export interface SignUpInput {
@@ -109,7 +112,16 @@ export class UserService {
   }
 
   async getAllUsers() {
-    return this.userRepository.findAllPublic();
+    const users = await this.userRepository.findAllPublic();
+    return users.map(withAvatarReference);
+  }
+
+  async getAvatarImage(id: string) {
+    const image = decodeInlineAvatar(await this.userRepository.findAvatarUrl(id));
+    if (!image) {
+      throw new AppError("Avatar não encontrado.", 404);
+    }
+    return image;
   }
 
   async getPublicUser(id: string) {
@@ -119,7 +131,7 @@ export class UserService {
     }
     const { _count, ...publicFields } = user;
     return {
-      ...publicFields,
+      ...withAvatarReference(publicFields),
       followersCount: _count.followers,
       followingCount: _count.following,
       reviewsCount: _count.reviews,
@@ -302,18 +314,14 @@ export class UserService {
     const reading = userBooks.filter((item) => item.status === "Lendo");
     const wantToRead = userBooks.filter((item) => item.status === "Quero Ler");
 
-    const sameMonth = (date: Date, reference: Date) =>
-      date.getFullYear() === reference.getFullYear() && date.getMonth() === reference.getMonth();
+    const finishedMonths = read.map((item) => monthKey(item.finishedAt ?? item.updatedAt));
+    const finishedIn = (month: string) => finishedMonths.filter((finished) => finished === month).length;
 
-    const readByMonth = Array.from({ length: 6 }, (_, index) => {
-      const reference = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
-      const month = `${reference.getFullYear()}-${String(reference.getMonth() + 1).padStart(2, "0")}`;
-      return {
-        month,
-        label: MONTH_LABELS[reference.getMonth()] ?? "",
-        count: read.filter((item) => sameMonth(new Date(item.updatedAt), reference)).length,
-      };
-    });
+    const readByMonth = recentMonthKeys(STATS_MONTHS, now).map((month) => ({
+      month,
+      label: MONTH_LABELS[monthNumber(month) - 1] ?? "",
+      count: finishedIn(month),
+    }));
 
     const current = reading[0];
 
@@ -323,7 +331,7 @@ export class UserService {
       wantToRead: wantToRead.length,
       pagesRead: userBooks.reduce((sum, item) => sum + item.pagesRead, 0),
       reviewsCount,
-      readThisMonth: read.filter((item) => sameMonth(new Date(item.updatedAt), now)).length,
+      readThisMonth: finishedIn(monthKey(now)),
       monthlyGoal: user.monthlyGoal,
       readByMonth,
       currentlyReading: current

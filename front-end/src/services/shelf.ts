@@ -10,6 +10,7 @@ export interface ShelfItem {
   bookId: string
   status: ShelfStatus
   pagesRead: number
+  finishedAt?: string | null
   createdAt: string
   updatedAt: string
   book: BookRecord
@@ -25,8 +26,13 @@ export interface ShelfBook {
   pageCount: number | null
   progress: number
   categories: string[]
+  finishedAt: string
   updatedAt: string
   createdAt: string
+}
+
+export function finishedDate(item: Pick<ShelfItem, 'finishedAt' | 'updatedAt'>): string {
+  return item.finishedAt ?? item.updatedAt
 }
 
 export function computeProgress(pagesRead: number, pageCount: number | null | undefined, status?: ShelfStatus): number {
@@ -48,6 +54,7 @@ export function shelfItemToBook(item: ShelfItem): ShelfBook {
     pageCount,
     progress: computeProgress(item.pagesRead || 0, pageCount, item.status),
     categories: book?.categories ?? [],
+    finishedAt: finishedDate(item),
     updatedAt: item.updatedAt,
     createdAt: item.createdAt,
   }

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "./app.js";
@@ -15,6 +15,29 @@ interface TestUser {
 const PASSWORD = `Qa-${crypto.randomBytes(9).toString("hex")}`;
 const BOOK_ID = `qa-book-${crypto.randomBytes(6).toString("hex")}`;
 const COVER_URL = "https://covers.openlibrary.org/b/id/1-M.jpg";
+const CATALOG_PAGE_COUNT = 300;
+
+const catalogBookId = vi.hoisted(() => ({ value: "" }));
+vi.mock("./services/catalog.service.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./services/catalog.service.js")>();
+  return {
+    ...original,
+    getCatalogVolume: async (id: string) => {
+      if (id !== catalogBookId.value) return original.getCatalogVolume(id);
+      return {
+        id,
+        source: "google" as const,
+        volumeInfo: {
+          title: "Livro de QA",
+          authors: ["Autora Teste"],
+          pageCount: 300,
+          publisher: "Editora QA",
+          imageLinks: { thumbnail: "https://covers.openlibrary.org/b/id/1-M.jpg" },
+        },
+      };
+    },
+  };
+});
 
 let app: FastifyInstance;
 let alice: TestUser;
@@ -35,6 +58,7 @@ async function registerAndLogin(label: string): Promise<TestUser> {
 const auth = (user: TestUser) => ({ authorization: `Bearer ${user.token}` });
 
 beforeAll(async () => {
+  catalogBookId.value = BOOK_ID;
   app = await buildApp({ logger: false, rateLimitMax: 10000 });
   await app.ready();
   alice = await registerAndLogin("alice");
@@ -150,27 +174,29 @@ describe("perfil", () => {
 });
 
 describe("livros e estante", () => {
-  it("registra um livro e depois só completa campos vazios", async () => {
+  it("registra o livro com os dados do catálogo, ignorando o que o navegador mandou", async () => {
     const created = await app.inject({
       method: "POST",
       url: "/books",
       headers: auth(alice),
-      payload: { id: BOOK_ID, title: "Livro de QA", author: "Autora Teste", coverUrl: COVER_URL },
+      payload: { id: BOOK_ID, title: "Título forjado", author: "Autor forjado", description: "Sinopse forjada" },
     });
     expect(created.statusCode).toBe(201);
+    const book = created.json<{ title: string; author: string; description: string | null; coverUrl: string; pageCount: number }>();
+    expect(book.title).toBe("Livro de QA");
+    expect(book.author).toBe("Autora Teste");
+    expect(book.description).toBeNull();
+    expect(book.coverUrl).toBe(COVER_URL);
+    expect(book.pageCount).toBe(CATALOG_PAGE_COUNT);
 
-    const filled = await app.inject({
+    const again = await app.inject({
       method: "POST",
       url: "/books",
       headers: auth(bruno),
-      payload: { id: BOOK_ID, title: "Título alterado", author: "Outro", pageCount: 300, publisher: "Editora QA" },
+      payload: { id: BOOK_ID, title: "Outro título", author: "Outro", description: "Sinopse injetada depois" },
     });
-    expect(filled.statusCode).toBe(200);
-    const body = filled.json<{ title: string; author: string; pageCount: number; publisher: string }>();
-    expect(body.title).toBe("Livro de QA");
-    expect(body.author).toBe("Autora Teste");
-    expect(body.pageCount).toBe(300);
-    expect(body.publisher).toBe("Editora QA");
+    expect(again.statusCode).toBe(200);
+    expect(again.json<{ title: string; description: string | null }>()).toMatchObject({ title: "Livro de QA", description: null });
   });
 
   it("recusa capa de host desconhecido", async () => {
@@ -230,6 +256,35 @@ describe("livros e estante", () => {
     expect(stats.pagesRead).toBe(300);
     expect(stats.readByMonth).toHaveLength(6);
   });
+
+  it("marcar de novo um livro já lido não muda a data de conclusão nem a meta do mês", async () => {
+    const finishedLongAgo = new Date("2025-03-10T15:00:00Z");
+    await prisma.userBook.update({
+      where: { userId_bookId: { userId: alice.id, bookId: BOOK_ID } },
+      data: { finishedAt: finishedLongAgo },
+    });
+
+    const again = await app.inject({
+      method: "POST",
+      url: "/shelf",
+      headers: auth(alice),
+      payload: { bookId: BOOK_ID, status: "Lido", pagesRead: 300 },
+    });
+    expect(again.json<{ finishedAt: string }>().finishedAt).toBe(finishedLongAgo.toISOString());
+
+    const stats = await app.inject({ method: "GET", url: "/users/me/stats", headers: auth(alice) });
+    expect(stats.json<{ booksRead: number; readThisMonth: number }>()).toMatchObject({ booksRead: 1, readThisMonth: 0 });
+  });
+
+  it("voltar para Lendo apaga a data de conclusão e concluir de novo grava a data atual", async () => {
+    const save = (status: string) =>
+      app.inject({ method: "POST", url: "/shelf", headers: auth(alice), payload: { bookId: BOOK_ID, status, pagesRead: 300 } });
+
+    expect((await save("Lendo")).json<{ finishedAt: string | null }>().finishedAt).toBeNull();
+
+    const finishedAt = (await save("Lido")).json<{ finishedAt: string }>().finishedAt;
+    expect(Date.now() - new Date(finishedAt).getTime()).toBeLessThan(60_000);
+  });
 });
 
 describe("resenhas, curtidas e seguidores", () => {
@@ -266,6 +321,32 @@ describe("resenhas, curtidas e seguidores", () => {
     expect(reviews[0]?.user.id).toBe(alice.id);
   });
 
+  it("listas levam só a referência do avatar, e a imagem sai por uma rota própria", async () => {
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const inlineAvatar = `data:image/png;base64,${pixel}`;
+    const saved = await app.inject({ method: "PATCH", url: "/users/me", headers: auth(alice), payload: { avatarUrl: inlineAvatar } });
+    expect(saved.json<{ avatarUrl: string }>().avatarUrl).toBe(inlineAvatar);
+
+    const reviews = await app.inject({ method: "GET", url: `/reviews?bookId=${BOOK_ID}`, headers: auth(bruno) });
+    const reference = reviews.json<{ user: { avatarUrl: string } }[]>()[0]?.user.avatarUrl ?? "";
+    expect(reference).toMatch(new RegExp(`^/users/${alice.id}/avatar\\?v=[a-z0-9]+$`));
+    expect(reviews.body).not.toContain(pixel);
+
+    const users = await app.inject({ method: "GET", url: "/users", headers: auth(bruno) });
+    expect(users.body).not.toContain(pixel);
+    expect(users.json<Record<string, unknown>[]>()[0]).not.toHaveProperty("updatedAt");
+
+    const image = await app.inject({ method: "GET", url: reference });
+    expect(image.statusCode).toBe(200);
+    expect(image.headers["content-type"]).toBe("image/png");
+    expect(image.headers["cross-origin-resource-policy"]).toBe("cross-origin");
+    expect(image.headers["x-content-type-options"]).toBe("nosniff");
+    expect(image.rawPayload.equals(Buffer.from(pixel, "base64"))).toBe(true);
+
+    const missing = await app.inject({ method: "GET", url: `/users/${bruno.id}/avatar` });
+    expect(missing.statusCode).toBe(404);
+  });
+
   it("só o dono edita ou apaga a resenha", async () => {
     const forbidden = await app.inject({
       method: "PUT",
@@ -296,6 +377,18 @@ describe("resenhas, curtidas e seguidores", () => {
 
     const profile = await app.inject({ method: "GET", url: `/users/${alice.id}`, headers: auth(bruno) });
     expect(profile.json<{ followersCount: number; reviewsCount: number }>()).toMatchObject({ followersCount: 1, reviewsCount: 1 });
+
+    const followers = await app.inject({ method: "GET", url: "/followers?limit=1", headers: auth(alice) });
+    const edges = followers.json<{ follower: Record<string, unknown> }[]>();
+    expect(edges).toHaveLength(1);
+    expect(edges[0]?.follower.id).toBe(bruno.id);
+    expect(edges[0]?.follower).not.toHaveProperty("updatedAt");
+
+    const nextPage = await app.inject({ method: "GET", url: "/followers?limit=1&offset=1", headers: auth(alice) });
+    expect(nextPage.json<unknown[]>()).toHaveLength(0);
+
+    const tooMany = await app.inject({ method: "GET", url: "/following?limit=501", headers: auth(bruno) });
+    expect(tooMany.statusCode).toBe(400);
   });
 
   it("apaga a própria resenha", async () => {

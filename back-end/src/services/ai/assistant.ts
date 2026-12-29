@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
+import { monthKey } from "../../lib/app-time.js";
 import { AppError } from "../../lib/errors.js";
 import type { JsonSchema } from "../../lib/ai/provider.js";
 import {
@@ -131,12 +132,9 @@ export async function sendAssistantMessage(userId: string, rawMessage: string) {
   const context = await loadReaderContext(userId, 40, 20);
   const stats = computeProfileStats(context);
 
-  const now = new Date();
+  const currentMonth = monthKey(new Date());
   const readThisMonth = context.shelf.filter(
-    (item) =>
-      item.status === "Lido" &&
-      item.updatedAt.getFullYear() === now.getFullYear() &&
-      item.updatedAt.getMonth() === now.getMonth()
+    (item) => item.status === "Lido" && monthKey(item.finishedAt ?? item.updatedAt) === currentMonth
   ).length;
 
   const historyLines = history.map((item) =>

@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import TextReader from './TextReader.vue'
 
 beforeAll(() => {
@@ -48,3 +48,95 @@ describe('TextReader', () => {
     wrapper.unmount()
   })
 })
+
+describe('TextReader no modo foco', () => {
+  const HIDE_DELAY_MS = 2500
+  const SCREEN_HEIGHT = 768
+
+  const controlsBar = (wrapper: ReturnType<typeof mountReader>) => buttonByLabel(wrapper, 'Próxima página')!.element.closest('.fixed')!
+  const controlsHidden = (wrapper: ReturnType<typeof mountReader>) => controlsBar(wrapper).classList.contains('opacity-0')
+
+  const enterFocusWithHiddenControls = async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('innerHeight', SCREEN_HEIGHT)
+    const wrapper = mountReader(2)
+    await buttonByLabel(wrapper, 'Entrar no modo foco em tela cheia')!.trigger('click')
+    await flushPromises()
+    vi.advanceTimersByTime(HIDE_DELAY_MS)
+    await flushPromises()
+    return wrapper
+  }
+
+  const moveMouseTo = async (y: number) => {
+    window.dispatchEvent(new MouseEvent('mousemove', { clientY: y }))
+    await flushPromises()
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+  })
+
+  it('esconde os controles depois de alguns segundos e deixa só a linha de progresso', async () => {
+    const wrapper = await enterFocusWithHiddenControls()
+
+    expect(controlsHidden(wrapper)).toBe(true)
+    expect(buttonByLabel(wrapper, 'Sair do modo foco')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('mexer o mouse no meio da página não traz os controles de volta', async () => {
+    const wrapper = await enterFocusWithHiddenControls()
+    await moveMouseTo(SCREEN_HEIGHT / 2)
+
+    expect(controlsHidden(wrapper)).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['inferior', SCREEN_HEIGHT - 10],
+    ['superior', 10],
+  ])('levar o mouse até a borda %s mostra os controles', async (_edge, y) => {
+    const wrapper = await enterFocusWithHiddenControls()
+    await moveMouseTo(y)
+
+    expect(controlsHidden(wrapper)).toBe(false)
+    expect(buttonByLabel(wrapper, 'Sair do modo foco')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('virar a página pelo teclado não mostra os controles', async () => {
+    const wrapper = await enterFocusWithHiddenControls()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    await flushPromises()
+
+    expect(wrapper.emitted('update:page')?.[0]).toEqual([3])
+    expect(controlsHidden(wrapper)).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('navegar com Tab mostra os controles, e o foco do teclado os mantém visíveis', async () => {
+    const wrapper = await enterFocusWithHiddenControls()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    await flushPromises()
+    expect(controlsHidden(wrapper)).toBe(false)
+
+    await buttonByLabel(wrapper, 'Próxima página')!.trigger('focusin')
+    vi.advanceTimersByTime(HIDE_DELAY_MS * 2)
+    await flushPromises()
+
+    expect(controlsHidden(wrapper)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('Esc sai do modo foco', async () => {
+    const wrapper = await enterFocusWithHiddenControls()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+
+    expect(wrapper.emitted('update:focus')?.at(-1)).toEqual([false])
+    expect(buttonByLabel(wrapper, 'Entrar no modo foco em tela cheia')).toBeDefined()
+    wrapper.unmount()
+  })
+})
+

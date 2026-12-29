@@ -1,4 +1,5 @@
-import { FollowRepository } from "../repositories/follow.repository.js";
+import { FollowRepository, type FollowPage } from "../repositories/follow.repository.js";
+import { withAvatarReference } from "../lib/avatar.js";
 import { AppError } from "../lib/errors.js";
 import { prisma } from "../lib/prisma.js";
 
@@ -36,11 +37,13 @@ export class FollowService {
     await this.followRepository.delete(followerId, followingId);
   }
 
-  async getFollowers(userId: string) {
-    return this.followRepository.getFollowers(userId);
+  async getFollowers(userId: string, page: FollowPage) {
+    const edges = await this.followRepository.getFollowers(userId, page);
+    return edges.map((edge) => ({ ...edge, follower: withAvatarReference(edge.follower) }));
   }
 
-  async getFollowing(userId: string) {
-    return this.followRepository.getFollowing(userId);
+  async getFollowing(userId: string, page: FollowPage) {
+    const edges = await this.followRepository.getFollowing(userId, page);
+    return edges.map((edge) => ({ ...edge, following: withAvatarReference(edge.following) }));
   }
 }

@@ -262,6 +262,7 @@ export interface ReaderShelfItem {
   pageCount: number | null;
   categories: string[];
   updatedAt: Date;
+  finishedAt: Date | null;
 }
 
 export interface ReaderReview {
@@ -316,6 +317,7 @@ export async function loadReaderContext(userId: string, shelfLimit = 40, reviewL
       pageCount: item.book.pageCount,
       categories: item.book.categories,
       updatedAt: item.updatedAt,
+      finishedAt: item.finishedAt,
     })),
     reviews: reviews.map((review) => ({
       title: review.book.title,

@@ -23,6 +23,7 @@ export const publicUserSelect = {
   bio: true,
   avatarUrl: true,
   createdAt: true,
+  updatedAt: true,
 } as const;
 
 export const profileUserSelect = {
@@ -55,6 +56,11 @@ export class UserRepository {
 
   async findById(id: string) {
     return prisma.user.findUnique({ where: { id }, select: profileUserSelect });
+  }
+
+  async findAvatarUrl(id: string): Promise<string | null> {
+    const user = await prisma.user.findUnique({ where: { id }, select: { avatarUrl: true } });
+    return user?.avatarUrl ?? null;
   }
 
   async findWithPassword(id: string) {

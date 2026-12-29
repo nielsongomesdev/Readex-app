@@ -30,8 +30,9 @@ Nielson e Anderson
 | POST | `/auth/reset-password` | não | Redefine a senha a partir do token do link |
 | POST | `/auth/social` | não | Troca um access token do Supabase Auth (Google) por um JWT da API |
 | POST | `/auth/google` | não | Troca um access token do Google Identity Services por um JWT da API |
-| GET | `/users` | sim | Lista pública de leitores (id, nome, handle, bio, avatar) |
+| GET | `/users` | sim | Lista pública de leitores (id, nome, handle, bio, avatar). Foto enviada pelo usuário vem como referência `/users/:id/avatar`, não embutida |
 | GET | `/users/:id` | sim | Perfil público de um leitor com contagens de seguidores, seguindo e resenhas |
+| GET | `/users/:id/avatar` | não | Imagem do avatar enviado pelo usuário, com cache de 1 dia (é pública para poder ser usada em `<img>`) |
 | GET | `/users/me` | sim | Perfil do usuário autenticado (nome, handle, bio, avatar, meta mensal, gêneros favoritos) |
 | PATCH | `/users/me` | sim | Atualiza nome, handle (único), bio, avatar, meta mensal e gêneros favoritos |
 | PATCH | `/users/me/password` | sim | Troca a senha informando a senha atual; encerra as outras sessões e devolve um token novo |
@@ -39,7 +40,7 @@ Nielson e Anderson
 | DELETE | `/users/me` | sim | Exclui a conta e todos os dados do usuário (cascata no banco) |
 | GET | `/books`, `/books/:id`, `/books/search?q=` | não | Livros já salvos no banco |
 | GET | `/catalog/search?q=`, `/catalog/volumes/:id` | sim | Busca e detalhes de livros: Google Books (com `GOOGLE_BOOKS_API_KEY` opcional) e, quando a cota do Google acaba, Open Library automaticamente; respostas em cache |
-| POST | `/books` | sim | Registra um livro do catálogo (201) ou completa campos vazios de um existente (200); título e autor nunca são sobrescritos |
+| POST | `/books` | sim | Registra um livro (201) ou devolve o existente (200). Com `id` de catálogo, título, autor, sinopse e capa vêm do catálogo consultado pelo servidor, nunca do navegador; `id` desconhecido responde 404 |
 | GET / POST | `/shelf` | sim | Estante do usuário (o livro vem com páginas, editora, ano e categorias) |
 | DELETE | `/shelf/:bookId` | sim | Remove um livro da estante |
 | GET | `/reviews` | sim | Feed de resenhas; filtros `?bookId=`, `?userId=me`, `?following=1` e `?limit=` |
@@ -47,7 +48,7 @@ Nielson e Anderson
 | PUT / DELETE | `/reviews/:id` | sim | Edita ou apaga a própria resenha (403 para resenhas de outros) |
 | POST | `/reviews/:id/like` | sim | Curte / descurte uma resenha |
 | POST / DELETE | `/users/:id/follow`, `/users/:id/unfollow` | sim | Seguir / deixar de seguir |
-| GET | `/followers`, `/following` | sim | Seguidores e seguindo |
+| GET | `/followers`, `/following` | sim | Seguidores e seguindo, do mais recente para o mais antigo. Aceita `limit` (1 a 500, padrão 500) e `offset` |
 | GET | `/ai/status` | sim | Informa se os recursos de IA estão ativos, provedor, modelo e recursos disponíveis |
 | GET | `/ai/books/:bookId/insights` | sim | Resumo sem spoilers, temas, público e perguntas para discussão (gerado uma vez por livro e guardado no banco) |
 | GET | `/ai/recommendations` | sim | Até 4 recomendações verificadas no catálogo (com id e capa), com base na estante, resenhas e gêneros favoritos |
@@ -162,6 +163,9 @@ Segurança (resumo do que a API faz):
 - Validação de todo corpo e querystring com JSON Schema (`additionalProperties: false`), rate limit global e por rota, limite de corpo de 256 KB, cabeçalhos de segurança em todas as respostas e `Cache-Control: no-store` em respostas autenticadas.
 - Autorização por dono em resenhas, estante, perfil e histórico de IA; capas só por `https://`; avatares só como `preset:`, `https://` ou `data:image` pequena.
 - Catálogo e feed exigem login, para que a cota das APIs externas e os nomes dos leitores não fiquem abertos a anônimos.
+- Dados de livro (título, autor, sinopse, capa) são buscados pelo servidor no catálogo. O navegador só informa o `id`, então um usuário não consegue gravar texto próprio em um livro que todos veem e que alimenta a IA.
+- A data de conclusão de uma leitura fica em `finishedAt` e não muda quando o livro é editado depois. Metas e estatísticas mensais usam o fuso `America/Sao_Paulo`.
+- O front envia `Content-Security-Policy` pelo `front-end/vercel.json`, com três políticas: páginas do app (scripts só do próprio app e do login do Google), service worker (pode buscar capas em qualquer endereço `https`, porque algumas redirecionam) e `/sample-viewer.html`, a página isolada em sandbox onde roda o visualizador do Google Books, que exige script embutido e por isso não tem acesso à origem do app.
 
 Observações:
 - Nunca compartilhe `DATABASE_URL`, `JWT_SECRET` ou chaves de API em repositórios públicos. O Supabase é usado só como PostgreSQL via Prisma: o papel `anon` da API REST do Supabase não tem acesso ao schema `public` (verificado com `GET /rest/v1/<tabela>` → `permission denied`).

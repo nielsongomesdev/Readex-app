@@ -2,6 +2,8 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import { UserService, type UpdateProfileInput } from "../services/user.service.js";
 import { signSession } from "../lib/session.js";
 
+const AVATAR_CACHE_CONTROL = "public, max-age=86400";
+
 interface CreateUserBody {
   name: string;
   email: string;
@@ -38,6 +40,15 @@ export class UserController {
   getPublic = async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
     const user = await this.userService.getPublicUser(request.params.id);
     return reply.status(200).send(user);
+  };
+
+  getAvatar = async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+    const image = await this.userService.getAvatarImage(request.params.id);
+    return reply
+      .header("Content-Type", image.contentType)
+      .header("Cache-Control", AVATAR_CACHE_CONTROL)
+      .header("Cross-Origin-Resource-Policy", "cross-origin")
+      .send(image.bytes);
   };
 
   login = async (request: FastifyRequest<{ Body: LoginBody }>, reply: FastifyReply) => {

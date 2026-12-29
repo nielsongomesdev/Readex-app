@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
 import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
-import { shelfApi, computeProgress, type ShelfItem, type ShelfStatus, SHELF_STATUSES } from '@/services/shelf'
+import { shelfApi, computeProgress, finishedDate, type ShelfItem, type ShelfStatus, SHELF_STATUSES } from '@/services/shelf'
 import { reviewsApi, type Review } from '@/services/reviews'
 import { aiApi, useAiStatus, type BookInsight } from '@/services/ai'
 import { readingApi, READING_LABELS, type ReadingAvailability } from '@/services/reading'
@@ -419,7 +419,7 @@ onMounted(load)
             <h2 id="shelf-title" class="section-title">Na sua estante</h2>
             <p class="mt-2 text-sm font-bold text-fg">{{ shelfItem.status }}</p>
             <p class="text-xs font-semibold text-fg-muted">
-              {{ shelfItem.status === 'Lido' ? 'Concluído em' : 'Adicionado em' }} {{ formatDate(shelfItem.updatedAt) }}
+              {{ shelfItem.status === 'Lido' ? `Concluído em ${formatDate(finishedDate(shelfItem))}` : `Adicionado em ${formatDate(shelfItem.createdAt)}` }}
             </p>
           </section>
         </div>

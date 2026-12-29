@@ -13,11 +13,13 @@ import {
   cleanCategories,
   isLiterature,
   listPopularGutendex,
+  listPopularSnapshot,
   paginateText,
   parseGutenbergId,
   searchGutendex,
   textFormatUrl,
   type GutendexBook,
+  type PopularPage,
 } from "./gutenberg.service.js";
 
 export type ReadingKind = "full" | "sample" | "none";
@@ -274,20 +276,48 @@ function toLibraryItem(book: GutendexBook): LibraryItem {
   };
 }
 
-export async function getPublicDomainLibrary(language: string, page: number, topic?: string): Promise<LibraryPage> {
-  const normalizedTopic = topic?.trim().toLowerCase() || undefined;
-  const key = `${language}:${page}:${normalizedTopic ?? ""}`;
-  const cached = libraryCache.get(key);
-  if (cached) return cached;
+interface LibraryQuery {
+  key: string;
+  language: string;
+  page: number;
+  topic: string | undefined;
+}
 
-  const { books, hasMore, source } = await listPopularGutendex(language, page, normalizedTopic);
+const libraryRefreshes = new Map<string, Promise<LibraryPage>>();
+
+function storeLibraryPage({ key, language, page }: LibraryQuery, { books, hasMore, source }: PopularPage): LibraryPage {
   const value: LibraryPage = {
     items: books.filter((book) => isPublicDomain(book) && isLiterature(book)).map(toLibraryItem),
     page,
     hasMore,
     language,
   };
-  const ttl = source === "live" ? LIBRARY_TTL_MS : SNAPSHOT_LIBRARY_TTL_MS;
-  libraryCache.set(key, value, ttl);
+  libraryCache.set(key, value, source === "live" ? LIBRARY_TTL_MS : SNAPSHOT_LIBRARY_TTL_MS);
   return value;
+}
+
+function refreshLibrary(query: LibraryQuery): Promise<LibraryPage> {
+  const running = libraryRefreshes.get(query.key);
+  if (running) return running;
+
+  const refresh = listPopularGutendex(query.language, query.page, query.topic)
+    .then((popular) => storeLibraryPage(query, popular))
+    .finally(() => libraryRefreshes.delete(query.key));
+  libraryRefreshes.set(query.key, refresh);
+  return refresh;
+}
+
+export async function getPublicDomainLibrary(language: string, page: number, topic?: string): Promise<LibraryPage> {
+  const normalizedTopic = topic?.trim().toLowerCase() || undefined;
+  const key = `${language}:${page}:${normalizedTopic ?? ""}`;
+  const cached = libraryCache.get(key);
+  if (cached) return cached;
+
+  const query: LibraryQuery = { key, language, page, topic: normalizedTopic };
+  const refresh = refreshLibrary(query);
+  const snapshot = listPopularSnapshot(language, page, normalizedTopic);
+  if (!snapshot) return refresh;
+
+  refresh.catch(() => undefined);
+  return storeLibraryPage(query, snapshot);
 }

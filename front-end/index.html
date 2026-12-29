@@ -2,19 +2,7 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8">
-    <script>
-      (function () {
-        try {
-          var prefs = JSON.parse(localStorage.getItem('readex-prefs') || '{}')
-          var theme = prefs.theme || 'system'
-          var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-          var root = document.documentElement
-          if (dark) root.classList.add('dark')
-          var sizes = { small: '15px', medium: '16px', large: '17.5px' }
-          if (prefs.fontScale && sizes[prefs.fontScale]) root.style.fontSize = sizes[prefs.fontScale]
-        } catch (error) {}
-      })()
-    </script>
+    <script src="/theme-boot.js"></script>
     <link rel="icon" href="/favicon.ico" sizes="48x48">
     <link rel="icon" href="/pwa-64x64.png" type="image/png" sizes="64x64">
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png">

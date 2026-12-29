@@ -4,9 +4,11 @@ import { useRoute } from 'vue-router'
 import Sidebar from '../components/layout/Sidebar.vue'
 import Header from '../components/layout/Header.vue'
 import AppIcon, { type IconName } from '../components/ui/AppIcon.vue'
+import { useFocusTrap } from '../composables/useFocusTrap'
 
 const route = useRoute()
 const isSidebarOpen = ref(false)
+const drawerRef = ref<HTMLElement | null>(null)
 
 const closeSidebar = () => {
   isSidebarOpen.value = false
@@ -27,6 +29,8 @@ watch(isSidebarOpen, (open) => {
   document.body.style.overflow = open ? 'hidden' : ''
 })
 
+const { onKeydown: onDrawerKeydown } = useFocusTrap(drawerRef, isSidebarOpen, closeSidebar)
+
 const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
   { name: 'Início', path: '/dashboard', icon: 'home' },
   { name: 'Estante', path: '/estante', icon: 'book-open' },
@@ -41,7 +45,15 @@ const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
     <Sidebar class="hidden lg:flex" />
 
     <Transition name="fade">
-      <div v-if="isSidebarOpen" class="fixed inset-0 z-50 lg:hidden">
+      <div
+        v-if="isSidebarOpen"
+        ref="drawerRef"
+        class="fixed inset-0 z-50 lg:hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu de navegação"
+        @keydown="onDrawerKeydown"
+      >
         <div class="absolute inset-0 bg-hero/50 backdrop-blur-[2px]" aria-hidden="true" @click="closeSidebar"></div>
         <Transition name="drawer" appear>
           <Sidebar class="absolute left-0 top-0" :is-mobile="true" @close="closeSidebar" />

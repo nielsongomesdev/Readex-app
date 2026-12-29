@@ -26,17 +26,33 @@ function clampPagesRead(pagesRead: number, status: ShelfStatus, pageCount: numbe
   return Math.min(Math.max(0, pagesRead), pageCount);
 }
 
+interface PreviousShelfEntry {
+  status: string;
+  finishedAt: Date | null;
+}
+
+export function finishedAtFor(status: ShelfStatus, previous: PreviousShelfEntry | null, now: Date): Date | null {
+  if (status !== "Lido") return null;
+  const alreadyFinished = previous?.status === "Lido" && previous.finishedAt;
+  return alreadyFinished ? previous.finishedAt : now;
+}
+
 export async function addBookToShelf(userId: string, bookId: string, status: ShelfStatus, pagesRead = 0) {
   const book = await prisma.book.findUnique({ where: { id: bookId }, select: { id: true, pageCount: true } });
   if (!book) {
     throw new AppError("Livro não encontrado. Cadastre o livro antes de adicioná-lo à estante.", 404);
   }
 
+  const previous = await prisma.userBook.findUnique({
+    where: { userId_bookId: { userId, bookId } },
+    select: { status: true, finishedAt: true },
+  });
   const pages = clampPagesRead(pagesRead, status, book.pageCount);
+  const finishedAt = finishedAtFor(status, previous, new Date());
   return prisma.userBook.upsert({
     where: { userId_bookId: { userId, bookId } },
-    update: { status, pagesRead: pages },
-    create: { userId, bookId, status, pagesRead: pages },
+    update: { status, pagesRead: pages, finishedAt },
+    create: { userId, bookId, status, pagesRead: pages, finishedAt },
     include: { book: { select: shelfBookSelect } },
   });
 }

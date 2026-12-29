@@ -16,6 +16,8 @@ const emit = defineEmits<{ 'update:page': [page: number]; finished: []; 'update:
 
 const SURFACE_KEY = 'readex-reader-surface'
 const TAP_ZONE_RATIO = 0.28
+const EDGE_REVEAL_ZONE_PX = 96
+const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT']
 type Surface = 'paper' | 'sepia'
 
 interface Segment {
@@ -61,6 +63,7 @@ const paragraphs = computed(() =>
 const percent = computed(() => (pageCount.value ? Math.round((current.value / pageCount.value) * 100) : 0))
 const isLast = computed(() => current.value >= pageCount.value)
 const controlsHidden = computed(() => focus.active.value && !focus.controlsVisible.value)
+const progressScale = computed(() => `scaleX(${percent.value / 100})`)
 
 const goTo = (page: number) => {
   const next = Math.min(Math.max(page, 1), pageCount.value)
@@ -79,21 +82,31 @@ const next = () => {
 
 const previous = () => goTo(current.value - 1)
 
+const PAGE_TURN_KEYS: Record<string, () => void> = {
+  ArrowRight: next,
+  PageDown: next,
+  ArrowLeft: previous,
+  PageUp: previous,
+}
+
+const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && TYPING_TAGS.includes(target.tagName)
+
 const onKeydown = (event: KeyboardEvent) => {
-  const target = event.target as HTMLElement | null
-  if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
-  if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+  if (isTyping(event.target)) return
+  const turnPage = PAGE_TURN_KEYS[event.key]
+  if (turnPage) {
     event.preventDefault()
-    next()
-  } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
-    event.preventDefault()
-    previous()
-  } else if (event.key === 'Escape' && focus.active.value) {
+    turnPage()
+    return
+  }
+  if (!focus.active.value) return
+  if (event.key === 'Escape') {
     event.preventDefault()
     event.stopImmediatePropagation()
     focus.exit()
+    return
   }
-  if (focus.active.value) focus.revealControls()
+  focus.revealControls()
 }
 
 const onArticleClick = (event: MouseEvent) => {
@@ -106,7 +119,13 @@ const onArticleClick = (event: MouseEvent) => {
   else focus.revealControls()
 }
 
-const onPointerActivity = () => {
+const isNearScreenEdge = (y: number) => y <= EDGE_REVEAL_ZONE_PX || y >= window.innerHeight - EDGE_REVEAL_ZONE_PX
+
+const onPointerMove = (event: MouseEvent) => {
+  if (focus.active.value && isNearScreenEdge(event.clientY)) focus.revealControls()
+}
+
+const releaseControls = () => {
   if (focus.active.value) focus.revealControls()
 }
 
@@ -122,14 +141,12 @@ watch(focus.active, (value) => emit('update:focus', value))
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  window.addEventListener('mousemove', onPointerActivity, { passive: true })
-  window.addEventListener('touchstart', onPointerActivity, { passive: true })
+  window.addEventListener('mousemove', onPointerMove, { passive: true })
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('mousemove', onPointerActivity)
-  window.removeEventListener('touchstart', onPointerActivity)
+  window.removeEventListener('mousemove', onPointerMove)
 })
 </script>
 
@@ -176,8 +193,8 @@ onBeforeUnmount(() => {
 
     <article
       ref="articleRef"
-      class="rounded-3xl border border-border px-6 py-8 shadow-card md:px-12 md:py-12"
-      :class="[surface === 'sepia' ? 'reader-sepia' : 'bg-surface', focus.active.value ? 'cursor-pointer select-text' : '']"
+      class="rounded-3xl border px-6 py-8 md:px-12 md:py-12"
+      :class="[surface === 'sepia' ? 'reader-sepia' : 'bg-surface', focus.active.value ? 'cursor-pointer select-text border-transparent' : 'border-border shadow-card']"
       @click="onArticleClick"
     >
       <p class="sr-only" role="status" aria-live="polite">Página {{ current }} de {{ pageCount }}</p>
@@ -193,7 +210,7 @@ onBeforeUnmount(() => {
       <button
         v-if="focus.active.value && focus.controlsVisible.value"
         type="button"
-        class="fixed right-4 top-4 z-40 flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-surface/95 px-4 text-xs font-bold text-fg shadow-card backdrop-blur-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="fixed right-4 top-4 z-40 flex min-h-[44px] items-center gap-2 rounded-full border border-border/40 bg-surface/60 px-4 text-xs font-bold text-fg backdrop-blur-xl transition-colors hover:bg-surface/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="Sair do modo foco"
         @click="focus.exit()"
       >
@@ -203,12 +220,34 @@ onBeforeUnmount(() => {
     </Transition>
 
     <div
-      class="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-md transition-all duration-300 ease-smooth"
-      :class="controlsHidden ? 'pointer-events-none translate-y-full opacity-0' : 'translate-y-0 opacity-100'"
-      @mouseenter="focus.keepControls()"
-      @mouseleave="onPointerActivity"
+      v-if="focus.active.value"
+      class="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-0.5 bg-fg/5 transition-opacity duration-300"
+      :class="controlsHidden ? 'opacity-100' : 'opacity-0'"
+      aria-hidden="true"
     >
-      <div class="mx-auto w-full max-w-4xl px-4 py-3 md:px-8">
+      <div class="h-full origin-left bg-primary/60 transition-transform duration-300 ease-smooth" :style="{ transform: progressScale }"></div>
+    </div>
+
+    <div
+      class="safe-bottom fixed inset-x-0 bottom-0 z-30 transition-[transform,opacity] duration-300 ease-smooth"
+      :class="[
+        focus.active.value ? 'pointer-events-none px-3' : 'border-t border-border/60 bg-surface/80 backdrop-blur-xl',
+        controlsHidden ? 'translate-y-full opacity-0' : 'translate-y-0 opacity-100',
+      ]"
+    >
+      <div
+        class="mx-auto w-full"
+        :class="[
+          focus.active.value
+            ? 'mb-3 max-w-2xl rounded-2xl border border-border/40 bg-surface/70 px-4 py-2.5 shadow-card backdrop-blur-xl'
+            : 'max-w-4xl px-4 py-3 md:px-8',
+          controlsHidden ? 'pointer-events-none' : 'pointer-events-auto',
+        ]"
+        @mouseenter="focus.keepControls()"
+        @mouseleave="releaseControls"
+        @focusin="focus.keepControls()"
+        @focusout="releaseControls"
+      >
         <div class="flex items-center gap-3">
           <button type="button" :disabled="current <= 1" class="btn btn-secondary btn-sm" aria-label="Página anterior" @click="previous">
             <AppIcon name="chevron-left" class="h-4 w-4" />
@@ -232,7 +271,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <p class="mt-2 hidden text-center text-[11px] font-medium text-fg-muted sm:block">
-          {{ focus.active.value ? 'Toque nas laterais da página para virar. Esc sai do modo foco.' : 'Setas do teclado mudam de página. O progresso é salvo sozinho.' }}
+          {{ focus.active.value ? 'Laterais da página viram a folha, o centro mostra os controles e Esc sai do modo foco.' : 'Setas do teclado mudam de página. O progresso é salvo sozinho.' }}
         </p>
       </div>
     </div>

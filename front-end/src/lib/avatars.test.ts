@@ -14,6 +14,17 @@ describe('resolveAvatar', () => {
     expect(resolveAvatar('https://exemplo.com/foto.jpg')).toBe('https://exemplo.com/foto.jpg')
   })
 
+  it('aponta a referência de avatar hospedado para a API', () => {
+    const resolved = resolveAvatar('/users/3f2a-11/avatar?v=k2x9')
+    expect(resolved).toMatch(/^https?:\/\/[^/]+\/users\/3f2a-11\/avatar\?v=k2x9$/)
+  })
+
+  it('não aceita outros caminhos da API como avatar', () => {
+    expect(resolveAvatar('/users/me')).toBe('')
+    expect(resolveAvatar('/users/1/avatar/../../shelf')).toBe('')
+    expect(resolveAvatar('//evil.example/users/1/avatar')).toBe('')
+  })
+
   it('ignora valores inválidos ou perigosos', () => {
     expect(resolveAvatar('javascript:alert(1)')).toBe('')
     expect(resolveAvatar('preset:nao-existe')).toBe('')
