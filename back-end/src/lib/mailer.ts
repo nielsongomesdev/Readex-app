@@ -1,33 +1,36 @@
 import { Resend } from "resend";
 import { env } from "./env.js";
+import { createGmailSender, type MailMessage, type MailSender } from "./gmail.js";
 
-interface MailMessage {
-  to: string;
-  subject: string;
-  html: string;
+function createResendSender(apiKey: string, from: string): MailSender {
+  const client = new Resend(apiKey);
+
+  return async function sendWithResend(message) {
+    const { error } = await client.emails.send({ from, ...message });
+    if (error) {
+      throw new Error(`Falha ao enviar e-mail: ${error.message}`);
+    }
+  };
 }
 
-const resendClient = env.resendApiKey ? new Resend(env.resendApiKey) : null;
+function selectSender(): MailSender | null {
+  if (env.gmail) return createGmailSender(env.gmail, env.mailFrom);
+  if (env.resendApiKey) return createResendSender(env.resendApiKey, env.mailFrom);
+  return null;
+}
 
-export const isMailConfigured = resendClient !== null;
+const sender = selectSender();
+
+export const isMailConfigured = sender !== null;
 
 export async function sendMail(message: MailMessage): Promise<void> {
-  if (!resendClient) {
-    if (env.isProduction) {
-      throw new Error("Envio de e-mail não configurado: defina RESEND_API_KEY.");
-    }
-    console.info(`[mailer] RESEND_API_KEY ausente. E-mail não enviado para ${message.to}: ${message.subject}`);
+  if (sender) {
+    await sender(message);
     return;
   }
 
-  const { error } = await resendClient.emails.send({
-    from: env.mailFrom,
-    to: message.to,
-    subject: message.subject,
-    html: message.html,
-  });
-
-  if (error) {
-    throw new Error(`Falha ao enviar e-mail: ${error.message}`);
+  if (env.isProduction) {
+    throw new Error("Envio de e-mail não configurado: defina as variáveis GMAIL_* ou RESEND_API_KEY.");
   }
+  console.info(`[mailer] Envio de e-mail não configurado. E-mail não enviado para ${message.to}: ${message.subject}`);
 }

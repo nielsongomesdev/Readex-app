@@ -8,7 +8,7 @@ Nielson e Anderson
 
 ## 🛠 Tecnologias
 **Front-end:** Vue.js 3 (Vite), Vue Router, Tailwind CSS, Axios.
-**Back-end:** Node.js (TypeScript), Fastify, Prisma ORM, PostgreSQL, JWT, Resend (e-mail).
+**Back-end:** Node.js (TypeScript), Fastify, Prisma ORM, PostgreSQL, JWT, Gmail API ou Resend (e-mail).
 **Deploy:** Vercel (front-end) e Render (back-end).
 
 ## 🗄 Modelagem de Dados
@@ -113,7 +113,7 @@ Edite `back-end/.env` e preencha, no mínimo:
 - `DATABASE_URL` e `DIRECT_URL`: connection strings do PostgreSQL. No Supabase, use a URL do pooler (porta 6543) em `DATABASE_URL` e a conexão direta (porta 5432) em `DIRECT_URL`.
 - `JWT_SECRET`: um valor longo e aleatório. Exemplo para gerar: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 
-Variáveis opcionais: `RESEND_API_KEY` e `MAIL_FROM` (envio de e-mail; sem a chave, em desenvolvimento o link de redefinição de senha é impresso no console da API), `SUPABASE_URL` e `SUPABASE_ANON_KEY` (login com Google), `APP_URL` (URL do front usada nos links de e-mail), `CORS_ORIGINS` e `PORT`.
+Variáveis opcionais: `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` ou `RESEND_API_KEY`, mais `MAIL_FROM` (envio de e-mail, detalhado abaixo; sem nenhum provedor, em desenvolvimento o link de redefinição de senha é impresso no console da API), `SUPABASE_URL` e `SUPABASE_ANON_KEY` (login com Google), `APP_URL` (URL do front usada nos links de e-mail), `CORS_ORIGINS` e `PORT`.
 
 ```bash
 npm install
@@ -153,6 +153,7 @@ As cores vivem em tokens semânticos (`front-end/src/assets/main.css`, blocos `:
 - **Render (API):** configure as mesmas variáveis do `.env` no painel do serviço. O Render define `PORT` automaticamente. Build: `npm install` (o `postinstall` gera o Prisma Client). Start: `npm run migrate && npm run start`. Defina `NODE_ENV=production`: `tsx` e `prisma` ficam em `dependencies`, então o `npm install` de produção (que pula `devDependencies`) já traz o necessário para migrar e iniciar. Em produção, `JWT_SECRET` precisa ter pelo menos 32 caracteres e `TRUST_PROXY` fica ativo por padrão, para que o rate limit enxergue o IP real de cada cliente atrás do proxy do Render.
 - **Vercel (front):** defina `VITE_API_URL` com a URL pública da API e `VITE_GOOGLE_CLIENT_ID` para o login com Google (ou `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` na alternativa via Supabase). O `front-end/vercel.json` redireciona todas as rotas para o `index.html` e envia cabeçalhos de segurança (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
 - Adicione a URL pública do front em `CORS_ORIGINS` e em `APP_URL` na API.
+- **E-mail de redefinição de senha:** a API envia pelo Gmail quando `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` e `GMAIL_REFRESH_TOKEN` estão definidas; senão usa a Resend, se houver `RESEND_API_KEY`. O Gmail não exige domínio próprio e funciona no plano gratuito do Render, que bloqueia SMTP, porque o envio é por HTTPS. Para configurar: crie no Google Cloud um cliente OAuth do tipo "App para computador" com a Gmail API ativada e o app em produção, preencha as duas primeiras variáveis no `back-end/.env`, rode `npm run gmail:authorize` e autorize com a conta que será a remetente. O comando imprime o `GMAIL_REFRESH_TOKEN`. Use o endereço dessa conta em `MAIL_FROM`. O token deixa de valer se a senha da conta Google mudar, se o acesso for revogado ou após seis meses sem uso; nesses casos, rode o comando de novo.
 
 Segurança (resumo do que a API faz):
 - JWT assinado com `JWT_SECRET`, válido por 7 dias; toda rota autenticada confere se o usuário ainda existe, então contas excluídas perdem o acesso na hora.

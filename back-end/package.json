@@ -12,6 +12,7 @@
     "migrate:dev": "prisma migrate dev",
     "seed": "tsx prisma/seed.ts",
     "snapshot:gutenberg": "tsx src/scripts/update-gutenberg-snapshot.ts",
+    "gmail:authorize": "tsx src/scripts/authorize-gmail.ts",
     "test": "vitest run"
   },
   "keywords": [],

@@ -30,6 +30,14 @@ function jwtSecret(): string {
   return value;
 }
 
+function gmailCredentials() {
+  const clientId = process.env.GMAIL_CLIENT_ID ?? "";
+  const clientSecret = process.env.GMAIL_CLIENT_SECRET ?? "";
+  const refreshToken = process.env.GMAIL_REFRESH_TOKEN ?? "";
+  if (!clientId || !clientSecret || !refreshToken) return null;
+  return { clientId, clientSecret, refreshToken };
+}
+
 function flag(value: string | undefined, fallback: boolean): boolean {
   if (value === undefined || value === "") return fallback;
   return ["1", "true", "yes"].includes(value.trim().toLowerCase());
@@ -46,6 +54,7 @@ export const env = {
     "http://localhost:5173",
     "https://readex-app.vercel.app",
   ]),
+  gmail: gmailCredentials(),
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   mailFrom: process.env.MAIL_FROM ?? "Readex <onboarding@resend.dev>",
   supabaseUrl: process.env.SUPABASE_URL ?? "",
