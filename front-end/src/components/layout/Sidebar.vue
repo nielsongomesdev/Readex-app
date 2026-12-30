@@ -53,8 +53,8 @@ const handleLogout = async () => {
 
 <template>
   <aside
-    class="flex h-dvh w-72 flex-col border-r border-border bg-surface text-fg"
-    :class="isMobile ? 'shadow-pop' : 'fixed left-0 top-0 w-64'"
+    class="flex h-dvh w-sidebar flex-col border-r border-border bg-surface text-fg"
+    :class="isMobile ? 'shadow-pop' : 'fixed left-0 top-0'"
   >
     <div class="flex h-16 items-center justify-between border-b border-border px-5">
       <RouterLink to="/dashboard" class="flex items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" @click="handleLinkClick">

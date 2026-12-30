@@ -1,4 +1,5 @@
-import axios, { AxiosError } from 'axios'
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { COLD_START_TIMEOUT_MS, markServerAwake, serverMayBeAsleep, watchSlowRequest } from './serverWake'
 
 export const TOKEN_STORAGE_KEY = 'token'
 export const USER_STORAGE_KEY = 'user'
@@ -50,17 +51,45 @@ export const api = axios.create({
   timeout: 20000,
 })
 
+const slowRequestWatchers = new WeakMap<InternalAxiosRequestConfig, () => void>()
+
+function waitForServerToWake(config: InternalAxiosRequestConfig) {
+  config.timeout = Math.max(config.timeout ?? 0, COLD_START_TIMEOUT_MS)
+  slowRequestWatchers.set(config, watchSlowRequest())
+}
+
+function settleRequest(config: InternalAxiosRequestConfig | undefined) {
+  if (!config) return
+  slowRequestWatchers.get(config)?.()
+  slowRequestWatchers.delete(config)
+}
+
+export function warmUpServer() {
+  if (!serverMayBeAsleep()) return
+  axios
+    .get(`${api.defaults.baseURL}/healthcheck`, { timeout: COLD_START_TIMEOUT_MS })
+    .then(() => markServerAwake())
+    .catch(() => undefined)
+}
+
 api.interceptors.request.use((config) => {
   const token = getStoredToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  if (serverMayBeAsleep()) waitForServerToWake(config)
   return config
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    markServerAwake()
+    settleRequest(response.config)
+    return response
+  },
   (error: AxiosError) => {
+    settleRequest(error.config)
+    if (error.response) markServerAwake()
     if (error.response?.status === UNAUTHORIZED_STATUS && getStoredToken()) {
       clearStoredToken()
       sessionExpiredHandler()

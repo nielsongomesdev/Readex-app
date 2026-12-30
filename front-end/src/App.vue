@@ -2,6 +2,7 @@
 import ToastHost from './components/ToastHost.vue'
 import ReloadPrompt from './components/ReloadPrompt.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import ServerWakeNotice from './components/ServerWakeNotice.vue'
 </script>
 
 <template>
@@ -12,6 +13,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
   </router-view>
   <ToastHost />
   <ReloadPrompt />
+  <ServerWakeNotice />
   <ConfirmDialog />
 </template>
 

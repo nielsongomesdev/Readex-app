@@ -65,6 +65,9 @@ export default {
         pop: 'var(--shadow-pop)',
         xs: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
       },
+      spacing: {
+        sidebar: '18rem',
+      },
       borderRadius: {
         '2.5xl': '1.25rem',
       },

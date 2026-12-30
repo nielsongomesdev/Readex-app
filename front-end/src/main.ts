@@ -3,9 +3,11 @@ import App from './App.vue'
 import router from './router'
 import { motionPlugin } from './lib/motion'
 import { initPreferences } from './lib/preferences'
+import { warmUpServer } from './services/api'
 import './assets/main.css'
 
 initPreferences()
+warmUpServer()
 
 const app = createApp(App)
 

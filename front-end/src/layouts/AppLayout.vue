@@ -61,7 +61,7 @@ const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
       </div>
     </Transition>
 
-    <div class="flex min-h-dvh min-w-0 flex-1 flex-col lg:pl-64">
+    <div class="flex min-h-dvh min-w-0 flex-1 flex-col lg:pl-sidebar">
       <Header class="lg:hidden" @toggle-sidebar="toggleSidebar" />
 
       <main class="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 md:px-8 md:pt-8 lg:pb-10">
