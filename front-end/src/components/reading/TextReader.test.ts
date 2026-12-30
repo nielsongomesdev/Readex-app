@@ -49,6 +49,40 @@ describe('TextReader', () => {
   })
 })
 
+describe('TextReader no celular', () => {
+  const hiddenOnPhones = (element: Element) => element.closest('.hidden') !== null
+
+  it('mostra o texto dos botões de página em qualquer largura', () => {
+    const wrapper = mountReader(2)
+    const previous = buttonByLabel(wrapper, 'Página anterior')!
+    const next = buttonByLabel(wrapper, 'Próxima página')!
+
+    expect(previous.text()).toBe('Anterior')
+    expect(next.text()).toBe('Próxima')
+    expect(previous.findAll('span').some((label) => hiddenOnPhones(label.element))).toBe(false)
+    expect(next.findAll('span').some((label) => hiddenOnPhones(label.element))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('mostra o texto de conclusão na última página', () => {
+    const wrapper = mountReader(3)
+
+    expect(buttonByLabel(wrapper, 'Concluir leitura')!.text()).toBe('Concluir')
+    wrapper.unmount()
+  })
+
+  it('dá aos botões de página a altura mínima de toque e uma linha própria', () => {
+    const wrapper = mountReader(2)
+
+    for (const label of ['Página anterior', 'Próxima página']) {
+      const classes = buttonByLabel(wrapper, label)!.classes()
+      expect(classes).toEqual(expect.arrayContaining(['min-h-[44px]', 'flex-1']))
+    }
+    expect(wrapper.find('input[type="range"]').element.closest('label')!.classList.contains('basis-full')).toBe(true)
+    wrapper.unmount()
+  })
+})
+
 describe('TextReader no modo foco', () => {
   const HIDE_DELAY_MS = 2500
   const SCREEN_HEIGHT = 768

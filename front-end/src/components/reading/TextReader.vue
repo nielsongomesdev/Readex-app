@@ -248,12 +248,18 @@ onBeforeUnmount(() => {
         @focusin="focus.keepControls()"
         @focusout="releaseControls"
       >
-        <div class="flex items-center gap-3">
-          <button type="button" :disabled="current <= 1" class="btn btn-secondary btn-sm" aria-label="Página anterior" @click="previous">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <button
+            type="button"
+            :disabled="current <= 1"
+            class="btn btn-secondary btn-sm min-h-[44px] flex-1 sm:min-h-[36px] sm:flex-none"
+            aria-label="Página anterior"
+            @click="previous"
+          >
             <AppIcon name="chevron-left" class="h-4 w-4" />
-            <span class="hidden sm:inline">Anterior</span>
+            <span>Anterior</span>
           </button>
-          <label class="flex flex-1 items-center gap-3">
+          <label class="order-first flex basis-full items-center gap-3 sm:order-none sm:flex-1 sm:basis-0">
             <span class="sr-only">Ir para a página</span>
             <input
               :value="current"
@@ -265,8 +271,14 @@ onBeforeUnmount(() => {
             />
           </label>
           <span v-if="focus.active.value" class="hidden shrink-0 text-xs font-bold text-fg-muted sm:inline">{{ current }} / {{ pageCount }}</span>
-          <button type="button" class="btn btn-sm" :class="isLast ? 'btn-accent' : 'btn-primary'" :aria-label="isLast ? 'Concluir leitura' : 'Próxima página'" @click="next">
-            <span class="hidden sm:inline">{{ isLast ? 'Concluir' : 'Próxima' }}</span>
+          <button
+            type="button"
+            class="btn btn-sm min-h-[44px] flex-1 sm:min-h-[36px] sm:flex-none"
+            :class="isLast ? 'btn-accent' : 'btn-primary'"
+            :aria-label="isLast ? 'Concluir leitura' : 'Próxima página'"
+            @click="next"
+          >
+            <span>{{ isLast ? 'Concluir' : 'Próxima' }}</span>
             <AppIcon :name="isLast ? 'check' : 'chevron-right'" class="h-4 w-4" />
           </button>
         </div>

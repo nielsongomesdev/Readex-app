@@ -22,7 +22,7 @@ const close = () => {
     <div
       v-if="offlineReady || needRefresh"
       role="status"
-      class="fixed bottom-20 left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-3 rounded-2xl border border-border bg-ink px-4 py-3 text-ink-fg shadow-pop lg:bottom-6"
+      class="fixed bottom-[calc(7.5rem+env(safe-area-inset-bottom))] left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-3 rounded-2xl border border-border bg-ink px-4 py-3 text-ink-fg shadow-pop"
     >
       <p class="flex-1 text-sm font-medium leading-snug">
         <template v-if="needRefresh">Nova versão do Readex disponível.</template>
