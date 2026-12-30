@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
 import { catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
 import { shelfApi, computeProgress, type ShelfStatus } from '@/services/shelf'
-import { readingApi, type ReadingAvailability, type ReadingText } from '@/services/reading'
+import { knownAvailability, readingApi, type ReadingAvailability, type ReadingText } from '@/services/reading'
 import { findOfflineBook } from '@/services/offlineLibrary'
 import { saveProgress } from '@/services/progressSync'
 import { findPendingProgress } from '@/lib/pendingProgress'
@@ -68,7 +68,7 @@ const isDirty = computed(() => currentPage.value !== savedPage.value)
 const mode = computed(() => availability.value?.kind ?? 'none')
 const displayTitle = computed(() => translatedTitle.value ?? book.value?.title ?? '')
 const offlineSource = computed(() =>
-  mode.value === 'full' && text.value && availability.value ? { text: text.value, availability: availability.value } : null,
+  mode.value === 'full' && text.value && availability.value?.full ? { text: text.value, availability: availability.value } : null,
 )
 
 const readStoredReaderPage = (): number | null => {
@@ -130,7 +130,25 @@ const loadText = async () => {
   }
 }
 
+const confirmAvailability = async () => {
+  try {
+    const res = await readingApi.availability(bookId)
+    availability.value = res.data
+  } catch {
+    return
+  }
+}
+
+const openKnownText = async (known: ReadingAvailability) => {
+  availability.value = known
+  checkingAvailability.value = false
+  await loadText()
+  confirmAvailability()
+}
+
 const loadAvailability = async () => {
+  const known = knownAvailability(bookId)
+  if (known) return openKnownText(known)
   checkingAvailability.value = true
   availabilityError.value = ''
   try {

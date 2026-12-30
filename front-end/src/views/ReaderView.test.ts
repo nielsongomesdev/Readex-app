@@ -56,6 +56,7 @@ describe('ReaderView', () => {
   let save: MockInstance<typeof shelfApi.save>
 
   beforeEach(() => {
+    router.route = { params: { id: BOOK_ID } }
     vi.useFakeTimers()
     localStorage.clear()
     sessionStorage.clear()
@@ -130,8 +131,32 @@ describe('ReaderView', () => {
     })
   })
 
+  describe('clássico em domínio público', () => {
+    it('abre o texto direto, sem esperar a verificação de disponibilidade', async () => {
+      const check = deferred<ReturnType<typeof apiResponse<ReadingAvailability>>>()
+      vi.mocked(readingApi.availability).mockReturnValue(check.promise as ReturnType<typeof readingApi.availability>)
+
+      const wrapper = await mountReader()
+
+      expect(wrapper.findComponent(TextReader).exists()).toBe(true)
+      expect(wrapper.findComponent(LoadingState).exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('continua com o texto aberto quando a verificação falha', async () => {
+      vi.mocked(readingApi.availability).mockRejectedValue(new Error('falha'))
+
+      const wrapper = await mountReader()
+
+      expect(wrapper.findComponent(TextReader).exists()).toBe(true)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+  })
+
   describe('falha ao verificar a disponibilidade', () => {
     it('mostra o motivo com nova tentativa em vez de dizer que o livro não é domínio público', async () => {
+      router.route = { params: { id: 'livro-comum' } }
       vi.mocked(readingApi.availability).mockRejectedValueOnce(new Error('falha'))
       const wrapper = await mountReader()
 

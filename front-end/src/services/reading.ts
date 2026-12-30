@@ -65,6 +65,10 @@ export function isPublicDomainId(bookId: string): boolean {
   return /^PG\d+$/.test(bookId)
 }
 
+export function knownAvailability(bookId: string): ReadingAvailability | null {
+  return isPublicDomainId(bookId) ? { kind: 'full', external: {} } : null
+}
+
 export const readingApi = {
   availability: (bookId: string) => api.get<ReadingAvailability>(`/reading/${encodeURIComponent(bookId)}`, { timeout: 45000 }),
   text: (bookId: string) => api.get<ReadingText>(`/reading/${encodeURIComponent(bookId)}/text`, { timeout: 45000 }),

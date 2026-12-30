@@ -6,7 +6,7 @@ import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSumma
 import { shelfApi, computeProgress, finishedDate, type ShelfItem, type ShelfStatus, SHELF_STATUSES } from '@/services/shelf'
 import { reviewsApi, type Review } from '@/services/reviews'
 import { aiApi, useAiStatus, type BookInsight } from '@/services/ai'
-import { readingApi, READING_LABELS, type ReadingAvailability } from '@/services/reading'
+import { knownAvailability, readingApi, READING_LABELS, type ReadingAvailability } from '@/services/reading'
 import { userId } from '@/store/userStore'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
@@ -156,7 +156,9 @@ const fetchReviews = async () => {
 }
 
 const loadAvailability = async () => {
-  checkingAvailability.value = true
+  const known = knownAvailability(bookId.value)
+  availability.value = known
+  checkingAvailability.value = !known
   try {
     const res = await readingApi.availability(bookId.value)
     availability.value = res.data
@@ -164,7 +166,7 @@ const loadAvailability = async () => {
       book.value = { ...book.value, pageCount: res.data.full?.pageCount ?? null }
     }
   } catch {
-    availability.value = { kind: 'none', external: {} }
+    availability.value = known ?? { kind: 'none', external: {} }
   } finally {
     checkingAvailability.value = false
   }

@@ -18,7 +18,7 @@ import { booksApi, catalogApi, type BookRecord, type CatalogVolume } from '@/ser
 import { shelfApi, type ShelfItem, type ShelfStatus } from '@/services/shelf'
 import { reviewsApi, type Review } from '@/services/reviews'
 import { readingApi, type ReadingAvailability } from '@/services/reading'
-import { apiResponse, viewMountOptions } from '@/testing/viewTestKit'
+import { apiResponse, deferred, viewMountOptions } from '@/testing/viewTestKit'
 
 const BOOK_ID = 'livro-1'
 const PAGE_COUNT = 300
@@ -59,6 +59,46 @@ describe('BookDetailsView', () => {
   })
 
   afterEach(() => vi.restoreAllMocks())
+
+  describe('aviso de leitura', () => {
+    const pendingCheck = () => {
+      const check = deferred<ReturnType<typeof apiResponse<ReadingAvailability>>>()
+      vi.mocked(readingApi.availability).mockReturnValue(check.promise as ReturnType<typeof readingApi.availability>)
+      return check
+    }
+
+    it('mostra um clássico em domínio público como leitura completa sem esperar a verificação', async () => {
+      router.route = reactive({ params: { id: 'PG11' } })
+      pendingCheck()
+
+      const wrapper = await mountDetails()
+
+      expect(wrapper.text()).toContain('Leitura completa no Readex')
+      expect(wrapper.text()).toContain('Ler no Readex')
+      expect(wrapper.text()).not.toContain('Verificando se dá para ler aqui')
+    })
+
+    it('mantém o clássico como leitura completa quando a verificação falha', async () => {
+      router.route = reactive({ params: { id: 'PG11' } })
+      vi.mocked(readingApi.availability).mockRejectedValue(new Error('falha'))
+
+      const wrapper = await mountDetails()
+
+      expect(wrapper.text()).toContain('Leitura completa no Readex')
+    })
+
+    it('verifica os outros livros antes de dizer se dá para ler', async () => {
+      const check = pendingCheck()
+      const wrapper = await mountDetails()
+
+      expect(wrapper.text()).toContain('Verificando se dá para ler aqui')
+
+      check.resolve(apiResponse(noReading))
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('Registre sua leitura')
+    })
+  })
 
   it('recarrega estante, resenhas e leitura ao tentar de novo depois de uma falha', async () => {
     vi.mocked(catalogApi.getVolume).mockRejectedValueOnce(new Error('timeout'))
