@@ -498,6 +498,24 @@ describe("IA e leitura quando o provedor não responde", () => {
   });
 });
 
+describe("clássicos famosos", () => {
+  it("exige login", async () => {
+    const response = await app.inject({ method: "GET", url: "/reading/library/famous" });
+
+    expect(response.statusCode).toBe(401);
+  });
+
+  it("entrega a seleção com capa, autor e idioma, pronta para abrir no leitor", async () => {
+    const response = await app.inject({ method: "GET", url: "/reading/library/famous", headers: auth(alice) });
+    const { items } = response.json();
+
+    expect(response.statusCode).toBe(200);
+    expect(items[0]).toMatchObject({ id: "PG55752", title: "Dom Casmurro", author: "Machado de Assis", language: "pt" });
+    expect(items.every((item: { id: string; coverUrl: string | null }) => /^PG\d+$/.test(item.id) && item.coverUrl)).toBe(true);
+    expect(items.some((item: { language: string }) => item.language === "en")).toBe(true);
+  });
+});
+
 describe("tradução pela IA", () => {
   it("exige login e recusa pedidos fora do formato", async () => {
     const anonymous = await app.inject({ method: "POST", url: "/ai/translations", payload: { texts: ["Sea stories"] } });

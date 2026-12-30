@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { authenticate } from "../plugins/authenticate.js";
-import { getPublicDomainLibrary, getReadingAvailability, getReadingText } from "../services/reading.service.js";
+import { getFamousClassics, getPublicDomainLibrary, getReadingAvailability, getReadingText } from "../services/reading.service.js";
 
 const readingRateLimit = { max: 60, timeWindow: "1 minute" };
 
@@ -41,6 +41,10 @@ export async function readingRoutes(app: FastifyInstance) {
       return reply.send(library);
     }
   );
+
+  app.get("/reading/library/famous", { onRequest: authenticate, config: { rateLimit: readingRateLimit } }, async (_request, reply) => {
+    return reply.header("Cache-Control", "private, max-age=3600").send({ items: getFamousClassics() });
+  });
 
   app.get<{ Params: { bookId: string } }>(
     "/reading/:bookId",

@@ -3,6 +3,8 @@ import { AppError } from "../lib/errors.js";
 import { BoundedCache } from "../lib/bounded-cache.js";
 import { forgetCatalogVolume, getCatalogVolume } from "./catalog.service.js";
 import { authorLastName, authorsMatch, titlesMatch } from "./ai/common.js";
+import { FAMOUS_CLASSIC_IDS } from "./famous-classics.js";
+import { snapshotBook } from "./gutenberg-snapshot.js";
 import {
   displayAuthorName,
   downloadGutenbergText,
@@ -45,6 +47,10 @@ export interface LibraryItem {
   coverUrl: string | null;
   downloads: number;
   categories: string[];
+}
+
+export interface FamousClassic extends LibraryItem {
+  language: string;
 }
 
 export interface LibraryPage {
@@ -283,6 +289,13 @@ function toLibraryItem(book: GutendexBook): LibraryItem {
     downloads: book.download_count,
     categories: cleanCategories(book.subjects),
   };
+}
+
+export function getFamousClassics(): FamousClassic[] {
+  return FAMOUS_CLASSIC_IDS.flatMap((id) => {
+    const book = snapshotBook(id);
+    return book ? [{ ...toLibraryItem(book), language: book.languages[0] ?? "" }] : [];
+  });
 }
 
 interface LibraryQuery {

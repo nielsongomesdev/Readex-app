@@ -25,6 +25,10 @@ export interface OpenLibraryBook {
   categories: string[]
 }
 
+export interface FamousClassic extends OpenLibraryBook {
+  language: string
+}
+
 export interface OpenLibraryPage {
   items: OpenLibraryBook[]
   page: number
@@ -72,6 +76,7 @@ export function knownAvailability(bookId: string): ReadingAvailability | null {
 export const readingApi = {
   availability: (bookId: string) => api.get<ReadingAvailability>(`/reading/${encodeURIComponent(bookId)}`, { timeout: 45000 }),
   text: (bookId: string) => api.get<ReadingText>(`/reading/${encodeURIComponent(bookId)}/text`, { timeout: 45000 }),
+  famous: () => api.get<{ items: FamousClassic[] }>('/reading/library/famous'),
   library: (params: { language?: LibraryLanguage; page?: number; topic?: string } = {}) =>
     api.get<OpenLibraryPage>('/reading/library', {
       params: {

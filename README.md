@@ -61,6 +61,7 @@ Nielson e Anderson
 | POST | `/ai/reviews/assist` | sim | Ajuda na resenha: perguntas de reflexão (`questions`) ou revisão do próprio texto (`polish`) |
 | POST | `/ai/translations` | sim | Traduz textos em inglês para português (até 12 por pedido), reaproveitando o que já foi traduzido |
 | GET | `/reading/library?language=pt\|en&page=&topic=` | sim | Biblioteca aberta: clássicos de domínio público mais baixados no Project Gutenberg, só literatura, com capa e categorias |
+| GET | `/reading/library/famous` | sim | Clássicos famosos: seleção fixa de obras conhecidas em português e inglês, servida do catálogo reserva |
 | GET | `/reading/:bookId` | sim | O que dá para ler no app: `full` (texto completo de domínio público), `sample` (amostra oficial do Google Books) ou `none`, com links externos |
 | GET | `/reading/:bookId/text` | sim | Texto completo paginado (≈1.600 caracteres por página) de um livro `full`; guardado no banco e com `Cache-Control` de 1 dia |
 

@@ -9,6 +9,7 @@ import BookCover from '@/components/ui/BookCover.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import StarRating from '@/components/ui/StarRating.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import FamousClassics from '@/components/reading/FamousClassics.vue'
 import { RECENT_SEARCHES_KEY } from '@/lib/recentSearches'
 import mascotSearch from '@/assets/images/mascote-4.png'
 
@@ -237,6 +238,8 @@ onBeforeUnmount(() => {
 
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-3">
       <div class="space-y-8 lg:col-span-2">
+      <FamousClassics v-if="!hasSearched" />
+
       <section v-if="!hasSearched" class="space-y-4" aria-labelledby="open-library-title">
         <div class="flex items-start justify-between gap-3">
           <div>
