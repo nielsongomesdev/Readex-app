@@ -99,14 +99,32 @@ describe('BookDetailsView', () => {
     wrapper.unmount()
   })
 
-  describe('tradução do título e da sinopse', () => {
+  describe('tradução dos textos em inglês', () => {
     const ENGLISH_SYNOPSIS =
       'The story of the captain and his ship. It was the whale that had taken his leg, and the crew was not ready for the hunt.'
     const englishVolume: CatalogVolume = {
       id: BOOK_ID,
       source: 'google',
-      volumeInfo: { title: 'Moby Dick; Or, The Whale', authors: ['Herman Melville'], description: ENGLISH_SYNOPSIS },
+      volumeInfo: {
+        title: 'Moby Dick; Or, The Whale',
+        authors: ['Herman Melville'],
+        description: ENGLISH_SYNOPSIS,
+        categories: ['Adventure stories', 'Sea stories'],
+      },
     }
+    const genreTags = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findAll('section .rounded-full.border').map((tag) => tag.text())
+    const genreInfo = (wrapper: ReturnType<typeof shallowMount>) => wrapper.get('[aria-labelledby="info-title"]').text()
+    const translationNotice = (wrapper: ReturnType<typeof shallowMount>) =>
+      wrapper.findAll('[role="status"]').find((status) => status.text().includes('Tradução automática'))
+    const review = (id: string, comment: string): Review => ({
+      id,
+      userId: `leitor-${id}`,
+      bookId: BOOK_ID,
+      rating: 5,
+      comment,
+      createdAt: '2026-06-01T00:00:00.000Z',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+    })
     const translateButton = (wrapper: ReturnType<typeof shallowMount>, label: string) =>
       wrapper.findAll('button').find((button) => button.text() === label)
 
@@ -120,7 +138,7 @@ describe('BookDetailsView', () => {
       vi.unstubAllGlobals()
     })
 
-    it('traduz o título e a sinopse e volta ao original', async () => {
+    it('traduz título, sinopse e etiquetas e volta ao original', async () => {
       stubTranslator(async (text) => `PT: ${text}`)
       vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(englishVolume))
       const wrapper = await mountDetails()
@@ -130,13 +148,47 @@ describe('BookDetailsView', () => {
 
       expect(wrapper.get('section h2').text()).toBe('PT: Moby Dick; Or, The Whale')
       expect(wrapper.get('[aria-labelledby="synopsis-title"]').text()).toContain(`PT: ${ENGLISH_SYNOPSIS}`)
-      expect(wrapper.get('[aria-labelledby="synopsis-title"] [role="status"]').text()).toContain('Tradução automática')
+      expect(translationNotice(wrapper)).toBeDefined()
+      expect(genreTags(wrapper)).toEqual(['PT: Adventure stories', 'PT: Sea stories'])
+      expect(genreInfo(wrapper)).toContain('PT: Adventure stories')
 
       await translateButton(wrapper, 'Ver original')!.trigger('click')
 
       expect(wrapper.get('section h2').text()).toBe('Moby Dick; Or, The Whale')
       expect(wrapper.get('[aria-labelledby="synopsis-title"]').text()).toContain(ENGLISH_SYNOPSIS)
-      expect(wrapper.find('[aria-labelledby="synopsis-title"] [role="status"]').exists()).toBe(false)
+      expect(translationNotice(wrapper)).toBeUndefined()
+      expect(genreTags(wrapper)).toEqual(['Adventure stories', 'Sea stories'])
+      wrapper.unmount()
+    })
+
+    it('traduz as resenhas em inglês e deixa as em português como estão', async () => {
+      const englishComment = 'It was the best book that I had read this year, and the ending was not what you would expect.'
+      const portugueseComment = 'Um dos melhores livros que li, com uma história que não sai da cabeça por um bom tempo.'
+      stubTranslator(async (text) => `PT: ${text}`)
+      vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(englishVolume))
+      vi.mocked(reviewsApi.list).mockResolvedValue(apiResponse([review('1', englishComment), review('2', portugueseComment)]))
+      const wrapper = await mountDetails()
+
+      await translateButton(wrapper, 'Traduzir')!.trigger('click')
+      await flushPromises()
+
+      const comments = wrapper.findAll('article p.leading-relaxed').map((comment) => comment.text())
+      expect(comments).toEqual([`PT: ${englishComment}`, portugueseComment])
+      wrapper.unmount()
+    })
+
+    it('oferece tradução quando só uma resenha está em inglês', async () => {
+      stubTranslator(async (text) => `PT: ${text}`)
+      vi.mocked(reviewsApi.list).mockResolvedValue(
+        apiResponse([review('1', 'It was the best book that I had read this year, and the ending was not what you would expect.')]),
+      )
+      const wrapper = await mountDetails()
+
+      await translateButton(wrapper, 'Traduzir')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('section h2').text()).toBe('Duna')
+      expect(wrapper.get('article p.leading-relaxed').text()).toMatch(/^PT: It was the best book/)
       wrapper.unmount()
     })
 

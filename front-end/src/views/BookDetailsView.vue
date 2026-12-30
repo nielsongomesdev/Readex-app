@@ -67,9 +67,18 @@ const communityAverage = computed(() => {
 
 const myReview = computed(() => reviews.value.find((review) => review.userId === userId.value) ?? null)
 
-const translation = useTextTranslation(() => ({ title: book.value?.title ?? '', description: book.value?.description ?? '' }))
-const displayTitle = computed(() => translation.translated.value?.title ?? book.value?.title ?? '')
-const description = computed(() => translation.translated.value?.description ?? book.value?.description ?? '')
+const bookTexts = computed(() => [book.value?.description ?? '', book.value?.title ?? '', ...(book.value?.categories ?? [])])
+const insightTexts = computed(() => {
+  if (!insight.value) return []
+  const { summary, idealFor, readingTip, themes, discussionQuestions } = insight.value
+  return [summary, idealFor, readingTip, ...themes, ...discussionQuestions]
+})
+const reviewTexts = computed(() => reviews.value.map((review) => [review.comment ?? '']))
+
+const translation = useTextTranslation(() => [bookTexts.value, insightTexts.value, ...reviewTexts.value])
+const displayTitle = computed(() => translation.shown(book.value?.title ?? ''))
+const description = computed(() => translation.shown(book.value?.description ?? ''))
+const displayCategories = computed(() => (book.value?.categories ?? []).map((category) => translation.shown(category)))
 
 const synopsisIsLong = computed(() => description.value.length > 600)
 const synopsisText = computed(() => {
@@ -85,7 +94,7 @@ const meta = computed(() => {
   if (book.value.publishedYear) items.push({ label: 'Ano', value: String(book.value.publishedYear) })
   if (book.value.pageCount) items.push({ label: 'Páginas', value: String(book.value.pageCount) })
   if (book.value.publisher) items.push({ label: 'Editora', value: book.value.publisher })
-  if (book.value.categories[0]) items.push({ label: 'Gênero', value: book.value.categories[0] })
+  if (displayCategories.value[0]) items.push({ label: 'Gênero', value: displayCategories.value[0] })
   return items
 })
 
@@ -326,8 +335,8 @@ onMounted(load)
               </span>
             </div>
 
-            <div v-if="book.categories.length" class="flex flex-wrap justify-center gap-2 md:justify-start">
-              <span v-for="tag in book.categories" :key="tag" class="rounded-full border border-hero-fg/15 bg-hero-fg/10 px-3 py-1 text-xs font-semibold">
+            <div v-if="displayCategories.length" class="flex flex-wrap justify-center gap-2 md:justify-start">
+              <span v-for="(tag, index) in displayCategories" :key="index" class="rounded-full border border-hero-fg/15 bg-hero-fg/10 px-3 py-1 text-xs font-semibold">
                 {{ tag }}
               </span>
             </div>
@@ -377,6 +386,7 @@ onMounted(load)
                   {{ translation.active.value ? 'Ver original' : 'Traduzir' }}
                 </button>
               </div>
+              <p v-if="translation.active.value" role="status" class="text-xs font-semibold text-hero-muted">{{ translation.notice.value }}</p>
             </div>
           </div>
         </div>
@@ -441,7 +451,6 @@ onMounted(load)
         <div class="space-y-6 lg:col-span-2">
           <section class="card p-6" aria-labelledby="synopsis-title">
             <h2 id="synopsis-title" class="section-title mb-3">Sinopse</h2>
-            <p v-if="translation.active.value" role="status" class="mb-3 text-xs font-semibold text-fg-muted">{{ translation.notice.value }}</p>
             <p v-if="book.description" class="whitespace-pre-line text-sm leading-relaxed text-fg-muted">{{ synopsisText }}</p>
             <p v-else class="text-sm font-medium text-fg-muted">Este livro ainda não tem sinopse no catálogo.</p>
             <button v-if="synopsisIsLong" type="button" class="mt-3 text-xs font-bold text-primary hover:underline" @click="synopsisExpanded = !synopsisExpanded">
@@ -479,29 +488,29 @@ onMounted(load)
             </div>
 
             <div v-else-if="insight" class="mt-4 space-y-5">
-              <p class="text-sm leading-relaxed">{{ insight.summary }}</p>
+              <p class="text-sm leading-relaxed">{{ translation.shown(insight.summary) }}</p>
 
               <div class="flex flex-wrap gap-2">
                 <span v-for="theme in insight.themes" :key="theme" class="rounded-full border border-hero-fg/20 bg-hero-fg/10 px-3 py-1 text-[11px] font-bold">
-                  {{ theme }}
+                  {{ translation.shown(theme) }}
                 </span>
               </div>
 
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="space-y-1">
                   <h3 class="text-[11px] font-bold uppercase tracking-widest text-accent">Para quem é</h3>
-                  <p class="text-xs leading-relaxed text-hero-muted">{{ insight.idealFor }}</p>
+                  <p class="text-xs leading-relaxed text-hero-muted">{{ translation.shown(insight.idealFor) }}</p>
                 </div>
                 <div class="space-y-1">
                   <h3 class="text-[11px] font-bold uppercase tracking-widest text-accent">Dica de leitura</h3>
-                  <p class="text-xs leading-relaxed text-hero-muted">{{ insight.readingTip }}</p>
+                  <p class="text-xs leading-relaxed text-hero-muted">{{ translation.shown(insight.readingTip) }}</p>
                 </div>
               </div>
 
               <div class="space-y-2">
                 <h3 class="text-[11px] font-bold uppercase tracking-widest text-accent">Para discutir ou resenhar</h3>
                 <ol class="list-inside list-decimal space-y-1.5 text-xs leading-relaxed text-hero-muted">
-                  <li v-for="question in insight.discussionQuestions" :key="question">{{ question }}</li>
+                  <li v-for="question in insight.discussionQuestions" :key="question">{{ translation.shown(question) }}</li>
                 </ol>
               </div>
 
@@ -552,7 +561,7 @@ onMounted(load)
                   </div>
                   <StarRating :model-value="review.rating" readonly size="xs" />
                 </div>
-                <p v-if="review.comment" class="text-sm leading-relaxed text-fg-muted">{{ review.comment }}</p>
+                <p v-if="review.comment" class="text-sm leading-relaxed text-fg-muted">{{ translation.shown(review.comment) }}</p>
                 <p v-else class="text-xs font-medium italic text-fg-muted">Avaliação sem comentário.</p>
               </article>
             </div>

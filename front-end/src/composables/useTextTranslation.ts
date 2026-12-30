@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { detectTextLanguage } from '@/lib/textLanguage'
 import { TRANSLATION_DISCLAIMER, canTranslateToPortuguese, createPageTranslator, type PageTranslator } from '@/services/pageTranslator'
 import { useToast } from './useToast'
@@ -8,43 +8,35 @@ type TranslationStatus = 'idle' | 'preparing' | 'translating'
 const MIN_STOPWORDS_IN_SHORT_TEXT = 5
 const FAILURE_MESSAGE = 'Não foi possível traduzir agora. O texto original continua disponível.'
 
-export function useTextTranslation<Key extends string>(texts: () => Record<Key, string>) {
+const isEnglish = (group: string[]) => detectTextLanguage([group.join(' ')], MIN_STOPWORDS_IN_SHORT_TEXT) === 'en'
+
+export function useTextTranslation(textGroups: () => string[][]) {
   const toast = useToast()
   const browserSupportsIt = ref(false)
   const active = ref(false)
   const status = ref<TranslationStatus>('idle')
   const downloadPercent = ref(0)
-  const translations = ref<Record<Key, string> | null>(null)
+  const translations = ref(new Map<string, string>())
   let translatorRequest: Promise<PageTranslator> | null = null
 
-  const originals = () => Object.entries<string>(texts()) as [Key, string][]
-
-  const isEnglish = computed(() => {
-    const sample = originals()
-      .map(([, text]) => text)
-      .join(' ')
-    return detectTextLanguage([sample], MIN_STOPWORDS_IN_SHORT_TEXT) === 'en'
-  })
-  const available = computed(() => browserSupportsIt.value && isEnglish.value)
-  const translated = computed(() => (active.value ? translations.value : null))
-  const waiting = computed(() => active.value && translations.value === null)
+  const englishTexts = computed(() => [
+    ...new Set(
+      textGroups()
+        .filter(isEnglish)
+        .flat()
+        .filter((text) => text.trim()),
+    ),
+  ])
+  const pendingTexts = computed(() => englishTexts.value.filter((text) => !translations.value.has(text)))
+  const available = computed(() => browserSupportsIt.value && englishTexts.value.length > 0)
+  const waiting = computed(() => active.value && pendingTexts.value.length > 0)
   const notice = computed(() => {
     if (!waiting.value) return TRANSLATION_DISCLAIMER
     if (status.value === 'preparing') return `Preparando o tradutor: ${downloadPercent.value}%. Você pode voltar ao original a qualquer momento.`
     return 'Traduzindo...'
   })
 
-  const translateAll = async () => {
-    status.value = 'preparing'
-    translatorRequest ??= createPageTranslator((fraction) => (downloadPercent.value = Math.round(fraction * 100)))
-    const translator = await translatorRequest
-    status.value = 'translating'
-    const result = {} as Record<Key, string>
-    for (const [key, text] of originals()) {
-      result[key] = text.trim() ? await translator.translatePage(text) : text
-    }
-    return result
-  }
+  const shown = (text: string) => (active.value ? (translations.value.get(text) ?? text) : text)
 
   const reportFailure = () => {
     translatorRequest = null
@@ -52,17 +44,31 @@ export function useTextTranslation<Key extends string>(texts: () => Record<Key, 
     active.value = false
   }
 
-  const toggle = async () => {
-    active.value = !active.value
-    if (!active.value || translations.value || status.value !== 'idle') return
+  const translatePending = async () => {
+    if (status.value !== 'idle') return
+    status.value = 'preparing'
     try {
-      translations.value = await translateAll()
+      translatorRequest ??= createPageTranslator((fraction) => (downloadPercent.value = Math.round(fraction * 100)))
+      const translator = await translatorRequest
+      status.value = 'translating'
+      for (let text = pendingTexts.value[0]; active.value && text !== undefined; text = pendingTexts.value[0]) {
+        translations.value = new Map(translations.value).set(text, await translator.translatePage(text))
+      }
     } catch {
       reportFailure()
     } finally {
       status.value = 'idle'
     }
   }
+
+  const toggle = () => {
+    active.value = !active.value
+    return active.value ? translatePending() : Promise.resolve()
+  }
+
+  watch(pendingTexts, (pending) => {
+    if (active.value && pending.length > 0) void translatePending()
+  })
 
   onMounted(async () => {
     browserSupportsIt.value = await canTranslateToPortuguese()
@@ -72,5 +78,5 @@ export function useTextTranslation<Key extends string>(texts: () => Record<Key, 
     translatorRequest?.then((translator) => translator.release()).catch(() => undefined)
   })
 
-  return { available, active, waiting, notice, translated, toggle }
+  return { available, active, waiting, notice, shown, toggle }
 }
