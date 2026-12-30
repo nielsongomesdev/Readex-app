@@ -209,6 +209,8 @@ describe('TextReader com tradução', () => {
     return translate
   }
 
+  const pageRequests = (translate: ReturnType<typeof installTranslator>) => translate.mock.calls.filter(([text]) => text !== 'Alice')
+
   const translateButton = (wrapper: Awaited<ReturnType<typeof mountEnglishReader>>) =>
     wrapper.findAll('button').find((button) => ['Traduzir', 'Ver original'].includes(button.text()))
 
@@ -250,6 +252,34 @@ describe('TextReader com tradução', () => {
     wrapper.unmount()
   })
 
+  it('entrega o título traduzido junto com a página e o retira ao voltar ao original', async () => {
+    installTranslator(vi.fn(async (text: string) => (text === 'Alice' ? 'Alice traduzida' : `Traduzido: ${text.slice(-7)}`)))
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('update:translatedTitle')?.at(-1)).toEqual(['Alice traduzida'])
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('update:translatedTitle')?.at(-1)).toEqual([null])
+    wrapper.unmount()
+  })
+
+  it('mantém o título original quando só a tradução do título falha', async () => {
+    installTranslator(
+      vi.fn(async (text: string) => (text === 'Alice' ? Promise.reject(new Error('falha')) : `Traduzido: ${text.slice(-7)}`)),
+    )
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('update:translatedTitle')).toBeUndefined()
+    expect(wrapper.get('article').text()).toContain('Traduzido: Page 1.')
+    wrapper.unmount()
+  })
+
   it('volta ao original pelo mesmo botão', async () => {
     installTranslator()
     const wrapper = await mountEnglishReader()
@@ -275,7 +305,7 @@ describe('TextReader com tradução', () => {
     await wrapper.setProps({ page: 1 })
     await flushPromises()
 
-    expect(translate).toHaveBeenCalledTimes(2)
+    expect(pageRequests(translate)).toHaveLength(2)
     expect(wrapper.get('article').text()).toContain('Traduzido: Page 1.')
     wrapper.unmount()
   })
@@ -308,7 +338,8 @@ describe('TextReader com tradução', () => {
     await translateButton(wrapper)!.trigger('click')
     await flushPromises()
 
-    expect(translate).toHaveBeenCalledTimes(1)
+    expect(pageRequests(translate)).toHaveLength(1)
+    expect(translate).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 

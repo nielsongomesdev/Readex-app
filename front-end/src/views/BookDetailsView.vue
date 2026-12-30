@@ -11,7 +11,7 @@ import { userId } from '@/store/userStore'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import PageHeader from '@/components/ui/PageHeader.vue'
-import BookCover from '@/components/ui/BookCover.vue'
+import ZoomableCover from '@/components/ui/ZoomableCover.vue'
 import ProgressBar from '@/components/ui/ProgressBar.vue'
 import StarRating from '@/components/ui/StarRating.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -289,7 +289,7 @@ onMounted(load)
     <template v-else>
       <section class="rounded-3xl bg-hero p-6 text-hero-fg shadow-card md:p-8">
         <div class="flex flex-col items-center gap-6 text-center md:flex-row md:items-start md:text-left">
-          <BookCover :src="book.cover" :title="book.title" size-class="w-36 h-52 md:w-40 md:h-60" rounded="rounded-2xl" eager />
+          <ZoomableCover :src="book.cover" :title="book.title" :author="book.author" size-class="w-36 h-52 md:w-40 md:h-60" rounded="rounded-2xl" />
           <div class="min-w-0 flex-1 space-y-4">
             <div>
               <h2 class="text-2xl font-bold leading-tight tracking-tight md:text-3xl lg:text-4xl">{{ book.title }}</h2>

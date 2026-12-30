@@ -22,6 +22,17 @@ describe('biblioteca offline', () => {
     clearSession()
   })
 
+  it('segue sem o livro baixado quando o armazenamento do aparelho não responde', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(offlineBookStore, 'get').mockReturnValue(new Promise(() => undefined))
+
+    const lookup = findOfflineBook('PG1')
+    await vi.advanceTimersByTimeAsync(3000)
+
+    await expect(lookup).resolves.toBeNull()
+    vi.useRealTimers()
+  })
+
   it('guarda o livro da conta atual como dados simples', async () => {
     const book = reactive(offlineSummary('PG1'))
 

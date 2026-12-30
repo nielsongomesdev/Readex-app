@@ -102,6 +102,10 @@ export function isNetworkFailure(error: unknown): boolean {
   return axios.isAxiosError(error) && !error.response
 }
 
+export function responseStatus(error: unknown): number | null {
+  return axios.isAxiosError(error) ? (error.response?.status ?? null) : null
+}
+
 export function getApiErrorMessage(error: unknown, fallback = 'Algo deu errado. Tente novamente.'): string {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as { error?: string; message?: string } | undefined

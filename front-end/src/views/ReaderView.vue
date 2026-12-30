@@ -60,11 +60,13 @@ const saving = ref(false)
 const lastSavedAt = ref<Date | null>(null)
 const showFinishedModal = ref(false)
 const focusMode = ref(false)
+const translatedTitle = ref<string | null>(null)
 
 const pageCount = computed(() => book.value?.pageCount ?? null)
 const progress = computed(() => computeProgress(currentPage.value, pageCount.value))
 const isDirty = computed(() => currentPage.value !== savedPage.value)
 const mode = computed(() => availability.value?.kind ?? 'none')
+const displayTitle = computed(() => translatedTitle.value ?? book.value?.title ?? '')
 const offlineSource = computed(() =>
   mode.value === 'full' && text.value && availability.value ? { text: text.value, availability: availability.value } : null,
 )
@@ -287,7 +289,7 @@ onBeforeUnmount(() => {
         <span class="hidden sm:inline">Voltar ao livro</span>
       </button>
       <div class="min-w-0 flex-1 text-center">
-        <p class="truncate text-sm font-bold text-fg">{{ book?.title ?? 'Sessão de leitura' }}</p>
+        <p class="truncate text-sm font-bold text-fg">{{ displayTitle || 'Sessão de leitura' }}</p>
         <p v-if="book" class="truncate text-[11px] font-semibold text-fg-muted">{{ book.author }}</p>
       </div>
       <QuickPreferences placement="bottom" align="right" />
@@ -313,7 +315,7 @@ onBeforeUnmount(() => {
                 <p class="section-title">
                   {{ mode === 'full' ? 'Leitura completa' : mode === 'sample' ? 'Amostra oficial' : 'Sessão de leitura' }}
                 </p>
-                <h1 class="mt-1 line-clamp-2 text-lg font-bold leading-snug text-fg md:text-xl">{{ book.title }}</h1>
+                <h1 class="mt-1 line-clamp-2 text-lg font-bold leading-snug text-fg md:text-xl">{{ displayTitle }}</h1>
                 <p class="truncate text-sm font-medium text-fg-muted">{{ book.author }}</p>
               </div>
               <div class="space-y-2">
@@ -342,10 +344,11 @@ onBeforeUnmount(() => {
             <TextReader
               :pages="text.pages"
               :page="readerPage"
-              :title="text.title"
+              :title="book.title"
               @update:page="onReaderPageChange"
               @finished="onReaderFinished"
               @update:focus="(active) => (focusMode = active)"
+              @update:translated-title="(title) => (translatedTitle = title)"
             />
             <p v-if="!focusMode" class="text-center text-[11px] font-medium text-fg-muted">
               Texto em domínio público, do Project Gutenberg.

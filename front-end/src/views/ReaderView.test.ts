@@ -146,6 +146,21 @@ describe('ReaderView', () => {
     })
   })
 
+  it('mostra o título traduzido enquanto a tradução está ligada e volta ao original depois', async () => {
+    const wrapper = await mountReader()
+    const reader = wrapper.findComponent(TextReader)
+
+    reader.vm.$emit('update:translatedTitle', 'Dom Casmurro traduzido')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Dom Casmurro traduzido')
+    expect(wrapper.get('header').text()).toContain('Dom Casmurro traduzido')
+
+    reader.vm.$emit('update:translatedTitle', null)
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Dom Casmurro')
+    wrapper.unmount()
+  })
+
   it('salva o progresso pendente ao sair do leitor', async () => {
     const wrapper = await mountReader()
 

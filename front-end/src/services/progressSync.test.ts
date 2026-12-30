@@ -3,9 +3,9 @@ import { AxiosError } from 'axios'
 import { booksApi, type BookPayload, type BookRecord } from './books'
 import { shelfApi, type ShelfItem, type ShelfStatus } from './shelf'
 import { saveProgress, syncPendingProgress } from './progressSync'
-import { findPendingProgress, readPendingProgress, storePendingProgress } from '@/lib/pendingProgress'
+import { findPendingProgress, readPendingProgress, removePendingProgress, storePendingProgress } from '@/lib/pendingProgress'
 import { clearSession, setSession } from '@/store/userStore'
-import { apiResponse } from '@/testing/viewTestKit'
+import { apiResponse, deferred } from '@/testing/viewTestKit'
 
 const BOOK_ID = 'PG1'
 const book: BookPayload = { id: BOOK_ID, title: 'Dom Casmurro', author: 'Machado de Assis' }
@@ -23,8 +23,10 @@ const shelfItem = (pagesRead: number, status: ShelfStatus = 'Lendo'): ShelfItem 
 })
 
 const networkFailure = () => new AxiosError('Network Error', AxiosError.ERR_NETWORK)
-const validationFailure = () =>
-  new AxiosError('Falha', AxiosError.ERR_BAD_REQUEST, undefined, null, { status: 400, statusText: '', data: {}, headers: {}, config: {} as never })
+const refusal = (status: number) =>
+  new AxiosError('Falha', AxiosError.ERR_BAD_REQUEST, undefined, null, { status, statusText: '', data: {}, headers: {}, config: {} as never })
+const validationFailure = () => refusal(400)
+const NEWER_UPDATE = '2026-12-30T12:00:00.000Z'
 
 const queue = (pagesRead: number, status: ShelfStatus = 'Lendo') =>
   storePendingProgress('alice', { bookId: BOOK_ID, status, pagesRead, book, updatedAt: '2026-12-30T10:00:00.000Z' })
@@ -162,6 +164,69 @@ describe('salvar progresso de leitura', () => {
       await syncPendingProgress()
 
       expect(save).toHaveBeenCalledTimes(2)
+      expect(readPendingProgress('alice')).toEqual([])
+    })
+
+    it.each([429, 500, 502, 503])('mantém o progresso na fila quando o servidor responde %i', async (status) => {
+      queue(7)
+      save.mockRejectedValueOnce(refusal(status))
+
+      await syncPendingProgress()
+
+      expect(findPendingProgress('alice', BOOK_ID)?.pagesRead).toBe(7)
+    })
+
+    it('segue para o próximo livro quando um deles fica para depois', async () => {
+      queue(7)
+      storePendingProgress('alice', { bookId: 'PG2', status: 'Lendo', pagesRead: 3, book: { ...book, id: 'PG2' }, updatedAt: '2026-12-30T11:00:00.000Z' })
+      save.mockRejectedValueOnce(refusal(503))
+
+      await syncPendingProgress()
+
+      expect(readPendingProgress('alice').map((entry) => entry.bookId)).toEqual([BOOK_ID])
+    })
+
+    it('não envia o pendente que foi salvo direto enquanto a sincronização esperava a estante', async () => {
+      queue(8)
+      const shelf = deferred<ReturnType<typeof apiResponse<ShelfItem[]>>>()
+      list.mockReturnValueOnce(shelf.promise)
+
+      const sync = syncPendingProgress()
+      removePendingProgress('alice', BOOK_ID)
+      shelf.resolve(apiResponse([shelfItem(5)]))
+      await sync
+
+      expect(save).not.toHaveBeenCalled()
+    })
+
+    it('preserva o progresso mais novo guardado durante o envio do antigo', async () => {
+      queue(8)
+      const sending = deferred<ReturnType<typeof apiResponse<ShelfItem>>>()
+      save.mockReturnValueOnce(sending.promise)
+
+      const sync = syncPendingProgress()
+      await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+      storePendingProgress('alice', { bookId: BOOK_ID, status: 'Lendo', pagesRead: 12, book, updatedAt: NEWER_UPDATE })
+      sending.resolve(apiResponse(shelfItem(8)))
+      await sync
+
+      expect(findPendingProgress('alice', BOOK_ID)?.pagesRead).toBe(12)
+    })
+
+    it('envia o salvamento direto só depois da sincronização em andamento', async () => {
+      queue(8)
+      const shelf = deferred<ReturnType<typeof apiResponse<ShelfItem[]>>>()
+      list.mockReturnValueOnce(shelf.promise)
+
+      const sync = syncPendingProgress()
+      const direct = saveProgress({ book, status: 'Lendo', pagesRead: 12, registered: true })
+      await Promise.resolve()
+      expect(save).not.toHaveBeenCalled()
+
+      shelf.resolve(apiResponse([shelfItem(5)]))
+      await Promise.all([sync, direct])
+
+      expect(save.mock.calls.map(([update]) => update.pagesRead)).toEqual([8, 12])
       expect(readPendingProgress('alice')).toEqual([])
     })
 

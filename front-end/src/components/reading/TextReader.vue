@@ -13,7 +13,12 @@ const props = defineProps<{
   title: string
 }>()
 
-const emit = defineEmits<{ 'update:page': [page: number]; finished: []; 'update:focus': [active: boolean] }>()
+const emit = defineEmits<{
+  'update:page': [page: number]
+  finished: []
+  'update:focus': [active: boolean]
+  'update:translatedTitle': [title: string | null]
+}>()
 
 const SURFACE_KEY = 'readex-reader-surface'
 const TAP_ZONE_RATIO = 0.28
@@ -59,6 +64,7 @@ const current = computed(() => Math.min(Math.max(props.page, 1), Math.max(pageCo
 const translation = usePageTranslation(
   () => props.pages,
   () => current.value,
+  () => props.title,
 )
 const pageText = computed(() => translation.translatedText.value ?? props.pages[current.value - 1] ?? '')
 const translationNotice = computed(() => {
@@ -152,6 +158,8 @@ watch(surface, (value) => {
 })
 
 watch(focus.active, (value) => emit('update:focus', value))
+
+watch(translation.translatedTitle, (value) => emit('update:translatedTitle', value))
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)

@@ -19,6 +19,7 @@ import { usersApi } from '@/services/users'
 import { aiApi, useAiStatus } from '@/services/ai'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { signOutConfirmation } from '@/services/signOut'
 import { useFieldErrors, PASSWORD_MIN_LENGTH } from '@/composables/useFieldErrors'
 import { FONT_OPTIONS, THEME_OPTIONS, fontScale, setFontScale, setTheme, theme } from '@/lib/preferences'
 import { resizeImageFile } from '@/lib/image'
@@ -245,13 +246,7 @@ const clearAssistantHistory = async () => {
 }
 
 const handleLogout = async () => {
-  const confirmed = await confirmDialog({
-    title: 'Sair da conta?',
-    message: 'Você vai precisar entrar de novo para acessar sua estante e suas resenhas.',
-    confirmLabel: 'Sair',
-    cancelLabel: 'Continuar aqui',
-    image: mascot2,
-  })
+  const confirmed = await confirmDialog(await signOutConfirmation(mascot2))
   if (!confirmed) return
   logout()
   router.push('/login')

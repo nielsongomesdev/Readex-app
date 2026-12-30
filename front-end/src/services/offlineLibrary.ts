@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { offlineBookStore, type OfflineBook } from '@/lib/offlineBooks'
+import { settleWithin } from '@/lib/settleWithin'
 import { userId } from '@/store/userStore'
 import type { BookSummary } from './books'
 import type { ReadingAvailability, ReadingText } from './reading'
@@ -12,6 +13,8 @@ export interface OfflineDownload {
 }
 
 export const offlineBooks = ref<OfflineBook[]>([])
+
+const DEVICE_LOOKUP_LIMIT_MS = 3000
 
 const plainCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
@@ -31,7 +34,7 @@ export async function refreshOfflineBooks(): Promise<void> {
 
 export async function findOfflineBook(bookId: string): Promise<OfflineBook | null> {
   try {
-    return await offlineBookStore.get(userId.value, bookId)
+    return await settleWithin(offlineBookStore.get(userId.value, bookId), DEVICE_LOOKUP_LIMIT_MS, null)
   } catch {
     return null
   }

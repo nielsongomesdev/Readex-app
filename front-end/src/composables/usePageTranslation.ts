@@ -7,21 +7,24 @@ type TranslationStatus = 'idle' | 'preparing' | 'translating'
 
 const FAILURE_MESSAGE = 'Não foi possível traduzir esta página. O texto original continua disponível.'
 
-export function usePageTranslation(pages: () => string[], currentPage: () => number) {
+export function usePageTranslation(pages: () => string[], currentPage: () => number, title: () => string) {
   const toast = useToast()
   const browserSupportsIt = ref(false)
   const active = ref(false)
   const status = ref<TranslationStatus>('idle')
   const downloadPercent = ref(0)
   const translations = ref(new Map<number, string>())
+  const titleTranslation = ref<string | null>(null)
   const pageRequests = new Map<number, Promise<string>>()
   let translatorRequest: Promise<PageTranslator> | null = null
+  let titleRequest: Promise<string> | null = null
   let translatorReady = false
   let pendingRequests = 0
 
   const isEnglish = computed(() => detectTextLanguage(pages()) === 'en')
   const available = computed(() => browserSupportsIt.value && isEnglish.value)
   const translatedText = computed(() => (active.value ? (translations.value.get(currentPage()) ?? null) : null))
+  const translatedTitle = computed(() => (active.value ? titleTranslation.value : null))
   const waiting = computed(() => active.value && status.value !== 'idle' && translatedText.value === null)
 
   const forgetTranslator = (error: unknown) => {
@@ -70,8 +73,19 @@ export function usePageTranslation(pages: () => string[], currentPage: () => num
     }
   }
 
+  const translateTitle = async () => {
+    if (!active.value || !title().trim()) return
+    titleRequest ??= loadTranslator().then((translator) => translator.translatePage(title()))
+    try {
+      titleTranslation.value = await titleRequest
+    } catch {
+      titleRequest = null
+    }
+  }
+
   const toggle = () => {
     active.value = !active.value
+    void translateTitle()
     return refresh()
   }
 
@@ -85,5 +99,5 @@ export function usePageTranslation(pages: () => string[], currentPage: () => num
     translatorRequest?.then((translator) => translator.release()).catch(() => undefined)
   })
 
-  return { available, active, status, waiting, downloadPercent, translatedText, toggle }
+  return { available, active, status, waiting, downloadPercent, translatedText, translatedTitle, toggle }
 }

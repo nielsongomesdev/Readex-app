@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router'
 import { avatarUrl, handle, logout, name } from '../../store/userStore'
 import { useConfirm } from '../../composables/useConfirm'
+import { signOutConfirmation } from '../../services/signOut'
 import AppIcon, { type IconName } from '../ui/AppIcon.vue'
 import UserAvatar from '../ui/UserAvatar.vue'
 import QuickPreferences from '../ui/QuickPreferences.vue'
@@ -37,13 +38,7 @@ const handleLinkClick = () => {
 }
 
 const handleLogout = async () => {
-  const confirmed = await confirmDialog({
-    title: 'Sair da conta?',
-    message: 'Você vai precisar entrar de novo para acessar sua estante e suas resenhas.',
-    confirmLabel: 'Sair',
-    cancelLabel: 'Continuar aqui',
-    image: mascotBye,
-  })
+  const confirmed = await confirmDialog(await signOutConfirmation(mascotBye))
   if (!confirmed) return
   logout()
   emit('close')
