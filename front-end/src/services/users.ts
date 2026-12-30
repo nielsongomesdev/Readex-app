@@ -23,6 +23,17 @@ export interface FollowEdge {
   following?: PublicUser
 }
 
+export interface FollowerNotice {
+  follower: PublicUser
+  followedAt: string
+  unseen: boolean
+}
+
+export interface RecentFollowers {
+  unseenCount: number
+  followers: FollowerNotice[]
+}
+
 export interface MonthCount {
   month: string
   label: string
@@ -58,4 +69,6 @@ export const usersApi = {
   unfollow: (id: string) => api.delete(`/users/${encodeURIComponent(id)}/unfollow`),
   followers: () => api.get<FollowEdge[]>('/followers'),
   following: () => api.get<FollowEdge[]>('/following'),
+  recentFollowers: () => api.get<RecentFollowers>('/followers/recent'),
+  markFollowersSeen: (until: string) => api.post('/followers/seen', { until }),
 }

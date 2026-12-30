@@ -68,10 +68,11 @@ const onKeydown = (event: KeyboardEvent) => {
             class="relative w-full max-w-sm rounded-3xl border border-border bg-surface px-6 pb-5 pt-6 text-center shadow-pop"
           >
             <div
+              v-if="state.image"
               class="mx-auto mb-3 flex h-24 w-24 items-center justify-center rounded-full"
               :class="state.tone === 'danger' ? 'bg-danger-soft' : 'bg-surface-2'"
             >
-              <MascotImage v-if="state.image" :src="state.image" size-class="h-20 w-20" />
+              <MascotImage :src="state.image" size-class="h-20 w-20" />
             </div>
 
             <h2 id="confirm-dialog-title" class="text-lg font-bold leading-snug text-fg">

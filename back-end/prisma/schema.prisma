@@ -35,6 +35,8 @@ model User {
   followers Follow[] @relation("UserFollowing")
   following Follow[] @relation("UserFollowers")
 
+  followersSeenAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

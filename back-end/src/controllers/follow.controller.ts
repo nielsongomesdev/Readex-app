@@ -3,6 +3,7 @@ import { FollowService } from "../services/follow.service.js";
 
 type UserParams = { Params: { id: string } };
 type PageQuery = { Querystring: { limit?: number; offset?: number } };
+type SeenBody = { Body: { until: string } };
 
 export const FOLLOW_PAGE_MAX = 500;
 
@@ -30,6 +31,16 @@ export class FollowController {
   getFollowers = async (request: FastifyRequest<PageQuery>, reply: FastifyReply) => {
     const followers = await this.followService.getFollowers(request.user.sub, pageFrom(request.query));
     return reply.status(200).send(followers);
+  };
+
+  getRecentFollowers = async (request: FastifyRequest, reply: FastifyReply) => {
+    const recent = await this.followService.getRecentFollowers(request.user.sub);
+    return reply.status(200).send(recent);
+  };
+
+  markFollowersSeen = async (request: FastifyRequest<SeenBody>, reply: FastifyReply) => {
+    await this.followService.markFollowersSeen(request.user.sub, new Date(request.body.until));
+    return reply.status(204).send();
   };
 
   getFollowing = async (request: FastifyRequest<PageQuery>, reply: FastifyReply) => {

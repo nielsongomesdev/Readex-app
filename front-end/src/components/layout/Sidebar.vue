@@ -6,6 +6,7 @@ import { signOutConfirmation } from '../../services/signOut'
 import AppIcon, { type IconName } from '../ui/AppIcon.vue'
 import UserAvatar from '../ui/UserAvatar.vue'
 import QuickPreferences from '../ui/QuickPreferences.vue'
+import FollowerNotices from './FollowerNotices.vue'
 import mascotLogo from '../../assets/images/mascote-3.png'
 import mascotBye from '../../assets/images/mascote-2.png'
 
@@ -77,6 +78,8 @@ const handleLogout = async () => {
       </RouterLink>
 
       <div class="divider !my-3"></div>
+
+      <FollowerNotices v-if="!isMobile" variant="row" />
 
       <RouterLink
         to="/configuracoes"

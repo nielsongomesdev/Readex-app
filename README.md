@@ -49,6 +49,8 @@ Nielson e Anderson
 | POST | `/reviews/:id/like` | sim | Curte / descurte uma resenha |
 | POST / DELETE | `/users/:id/follow`, `/users/:id/unfollow` | sim | Seguir / deixar de seguir |
 | GET | `/followers`, `/following` | sim | Seguidores e seguindo, do mais recente para o mais antigo. Aceita `limit` (1 a 500, padrão 500) e `offset` |
+| GET | `/followers/recent` | sim | Avisos de novos seguidores: os 20 mais recentes, quais ainda não foram vistos e o total de não vistos |
+| POST | `/followers/seen` | sim | Marca os avisos de seguidores como vistos até a data enviada em `until` |
 | GET | `/ai/status` | sim | Informa se os recursos de IA estão ativos, provedor, modelo e recursos disponíveis |
 | GET | `/ai/books/:bookId/insights` | sim | Resumo sem spoilers, temas, público e perguntas para discussão (gerado uma vez por livro e guardado no banco) |
 | GET | `/ai/recommendations` | sim | Até 4 recomendações verificadas no catálogo (com id e capa), com base na estante, resenhas e gêneros favoritos |

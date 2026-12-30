@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from '../ui/AppIcon.vue'
 import QuickPreferences from '../ui/QuickPreferences.vue'
+import FollowerNotices from './FollowerNotices.vue'
 import mascotLogo from '../../assets/images/mascote-3.png'
 
 defineOptions({ name: 'AppHeader' })
@@ -24,6 +25,7 @@ const emit = defineEmits<{ toggleSidebar: [] }>()
       <RouterLink to="/explorar" class="icon-btn text-fg-muted hover:text-primary" aria-label="Buscar livros">
         <AppIcon name="search" />
       </RouterLink>
+      <FollowerNotices />
       <QuickPreferences placement="bottom" align="right" />
     </div>
   </header>

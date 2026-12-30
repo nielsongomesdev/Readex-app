@@ -13,7 +13,17 @@ const pageSchema = {
   },
 } as const;
 
+const seenSchema = {
+  body: {
+    type: "object",
+    additionalProperties: false,
+    required: ["until"],
+    properties: { until: { type: "string", format: "date-time" } },
+  },
+} as const;
+
 type PageQuery = { Querystring: { limit?: number; offset?: number } };
+type SeenBody = { Body: { until: string } };
 
 export async function followRoutes(app: FastifyInstance) {
   const followController = new FollowController();
@@ -21,5 +31,7 @@ export async function followRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>("/users/:id/follow", { onRequest: authenticate }, followController.follow);
   app.delete<{ Params: { id: string } }>("/users/:id/unfollow", { onRequest: authenticate }, followController.unfollow);
   app.get<PageQuery>("/followers", { schema: pageSchema, onRequest: authenticate }, followController.getFollowers);
+  app.get("/followers/recent", { onRequest: authenticate }, followController.getRecentFollowers);
+  app.post<SeenBody>("/followers/seen", { schema: seenSchema, onRequest: authenticate }, followController.markFollowersSeen);
   app.get<PageQuery>("/following", { schema: pageSchema, onRequest: authenticate }, followController.getFollowing);
 }

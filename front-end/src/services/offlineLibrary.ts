@@ -5,6 +5,7 @@ import { userId } from '@/store/userStore'
 import type { BookSummary } from './books'
 import type { ReadingAvailability, ReadingText } from './reading'
 import type { ConfirmOptions } from '@/composables/useConfirm'
+import mascotAlert from '@/assets/images/mascote-4.png'
 
 export interface OfflineDownload {
   book: BookSummary
@@ -62,5 +63,6 @@ export function removeOfflineConfirmation(title: string): ConfirmOptions {
     message: `“${title}” deixa de abrir sem internet. Seu progresso continua salvo e você pode baixar de novo quando estiver conectado.`,
     confirmLabel: 'Remover',
     tone: 'danger',
+    image: mascotAlert,
   }
 }

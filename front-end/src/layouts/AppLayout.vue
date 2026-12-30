@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Sidebar from '../components/layout/Sidebar.vue'
 import Header from '../components/layout/Header.vue'
 import AppIcon, { type IconName } from '../components/ui/AppIcon.vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import { watchFollowerNotices } from '../services/followerNotices'
 
 const route = useRoute()
 const isSidebarOpen = ref(false)
@@ -30,6 +31,16 @@ watch(isSidebarOpen, (open) => {
 })
 
 const { onKeydown: onDrawerKeydown } = useFocusTrap(drawerRef, isSidebarOpen, closeSidebar)
+
+let stopFollowerNotices = () => {}
+
+onMounted(() => {
+  stopFollowerNotices = watchFollowerNotices()
+})
+
+onBeforeUnmount(() => {
+  stopFollowerNotices()
+})
 
 const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
   { name: 'Início', path: '/dashboard', icon: 'home' },

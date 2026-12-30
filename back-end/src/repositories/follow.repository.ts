@@ -42,6 +42,24 @@ export class FollowRepository {
     });
   }
 
+  async findFollowersSeenAt(userId: string): Promise<Date | null> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { followersSeenAt: true } });
+    return user?.followersSeenAt ?? null;
+  }
+
+  async countFollowersAfter(userId: string, seenAt: Date | null): Promise<number> {
+    return prisma.follow.count({
+      where: { followingId: userId, ...(seenAt ? { createdAt: { gt: seenAt } } : {}) },
+    });
+  }
+
+  async advanceFollowersSeenAt(userId: string, seenAt: Date): Promise<void> {
+    await prisma.user.updateMany({
+      where: { id: userId, OR: [{ followersSeenAt: null }, { followersSeenAt: { lt: seenAt } }] },
+      data: { followersSeenAt: seenAt },
+    });
+  }
+
   async getFollowing(userId: string, page: FollowPage) {
     return prisma.follow.findMany({
       where: { followerId: userId },

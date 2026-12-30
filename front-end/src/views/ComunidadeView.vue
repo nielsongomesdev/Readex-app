@@ -5,6 +5,7 @@ import { reviewsApi, type Review } from '@/services/reviews'
 import { usersApi, type PublicUser } from '@/services/users'
 import { userId as currentUserId } from '@/store/userStore'
 import { pop } from '@/lib/motion'
+import { timeAgo } from '@/lib/relativeTime'
 import { useToast } from '@/composables/useToast'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BookCover from '@/components/ui/BookCover.vue'
@@ -43,18 +44,6 @@ const trendingBooks = computed(() => {
   }
   return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 4)
 })
-
-const formatTime = (value: string) => {
-  const diffMs = Date.now() - new Date(value).getTime()
-  const minutes = Math.floor(diffMs / 60000)
-  if (minutes < 1) return 'agora'
-  if (minutes < 60) return `há ${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `há ${hours} h`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `há ${days} ${days === 1 ? 'dia' : 'dias'}`
-  return new Date(value).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
-}
 
 let feedRequestId = 0
 
@@ -206,7 +195,7 @@ onMounted(() => {
               <RouterLink :to="review.userId === currentUserId ? '/perfil' : `/leitores/${review.userId}`" class="block truncate text-sm font-bold text-fg hover:text-primary">
                 {{ review.user?.name || 'Leitor' }}
               </RouterLink>
-              <p class="text-[11px] font-semibold text-fg-muted">{{ formatTime(review.createdAt) }}</p>
+              <p class="text-[11px] font-semibold text-fg-muted">{{ timeAgo(review.createdAt) }}</p>
             </div>
             <StarRating :model-value="review.rating" readonly size="xs" />
           </div>

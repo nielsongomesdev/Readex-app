@@ -391,6 +391,59 @@ describe("resenhas, curtidas e seguidores", () => {
     expect(tooMany.statusCode).toBe(400);
   });
 
+  it("avisa quem foi seguido até o aviso ser visto", async () => {
+    type RecentFollowers = {
+      unseenCount: number;
+      followers: { follower: Record<string, unknown>; followedAt: string; unseen: boolean }[];
+    };
+    const recentFor = async (user: TestUser) =>
+      (await app.inject({ method: "GET", url: "/followers/recent", headers: auth(user) })).json<RecentFollowers>();
+
+    const before = await recentFor(alice);
+    expect(before.unseenCount).toBe(1);
+    expect(before.followers[0]).toMatchObject({ unseen: true, follower: { id: bruno.id, name: bruno.name } });
+    expect(before.followers[0]?.follower).not.toHaveProperty("email");
+
+    expect(await recentFor(bruno)).toEqual({ unseenCount: 0, followers: [] });
+
+    const seen = await app.inject({
+      method: "POST",
+      url: "/followers/seen",
+      headers: auth(alice),
+      payload: { until: before.followers[0]?.followedAt },
+    });
+    expect(seen.statusCode).toBe(204);
+
+    const after = await recentFor(alice);
+    expect(after.unseenCount).toBe(0);
+    expect(after.followers[0]).toMatchObject({ unseen: false, follower: { id: bruno.id } });
+
+    const invalid = await app.inject({ method: "POST", url: "/followers/seen", headers: auth(alice), payload: { until: "ontem" } });
+    expect(invalid.statusCode).toBe(400);
+
+    const anonymous = await app.inject({ method: "GET", url: "/followers/recent" });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
+  it("volta a avisar quando outra pessoa segue depois do último aviso visto", async () => {
+    const carla = await registerAndLogin("carla");
+    try {
+      const follow = await app.inject({ method: "POST", url: `/users/${alice.id}/follow`, headers: auth(carla) });
+      expect(follow.statusCode).toBe(201);
+
+      const recent = await app.inject({ method: "GET", url: "/followers/recent", headers: auth(alice) });
+      const body = recent.json<{ unseenCount: number; followers: { follower: { id: string }; unseen: boolean }[] }>();
+
+      expect(body.unseenCount).toBe(1);
+      expect(body.followers.map((item) => [item.follower.id, item.unseen])).toEqual([
+        [carla.id, true],
+        [bruno.id, false],
+      ]);
+    } finally {
+      await app.inject({ method: "DELETE", url: "/users/me", headers: auth(carla) });
+    }
+  });
+
   it("apaga a própria resenha", async () => {
     const res = await app.inject({ method: "DELETE", url: `/reviews/${reviewId}`, headers: auth(alice) });
     expect(res.statusCode).toBe(204);

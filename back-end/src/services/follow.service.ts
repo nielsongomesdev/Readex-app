@@ -3,6 +3,16 @@ import { withAvatarReference } from "../lib/avatar.js";
 import { AppError } from "../lib/errors.js";
 import { prisma } from "../lib/prisma.js";
 
+export const RECENT_FOLLOWERS_LIMIT = 20;
+
+export function isUnseen(followedAt: Date, seenAt: Date | null): boolean {
+  return !seenAt || followedAt > seenAt;
+}
+
+export function seenUntil(requested: Date, now: Date): Date {
+  return requested > now ? now : requested;
+}
+
 export class FollowService {
   private followRepository: FollowRepository;
 
@@ -40,6 +50,26 @@ export class FollowService {
   async getFollowers(userId: string, page: FollowPage) {
     const edges = await this.followRepository.getFollowers(userId, page);
     return edges.map((edge) => ({ ...edge, follower: withAvatarReference(edge.follower) }));
+  }
+
+  async getRecentFollowers(userId: string) {
+    const seenAt = await this.followRepository.findFollowersSeenAt(userId);
+    const [edges, unseenCount] = await Promise.all([
+      this.followRepository.getFollowers(userId, { limit: RECENT_FOLLOWERS_LIMIT, offset: 0 }),
+      this.followRepository.countFollowersAfter(userId, seenAt),
+    ]);
+    return {
+      unseenCount,
+      followers: edges.map((edge) => ({
+        follower: withAvatarReference(edge.follower),
+        followedAt: edge.createdAt,
+        unseen: isUnseen(edge.createdAt, seenAt),
+      })),
+    };
+  }
+
+  async markFollowersSeen(userId: string, until: Date, now = new Date()) {
+    await this.followRepository.advanceFollowersSeenAt(userId, seenUntil(until, now));
   }
 
   async getFollowing(userId: string, page: FollowPage) {
