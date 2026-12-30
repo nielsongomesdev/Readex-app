@@ -3,7 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Sidebar from '../components/layout/Sidebar.vue'
 import Header from '../components/layout/Header.vue'
-import AppIcon, { type IconName } from '../components/ui/AppIcon.vue'
+import AppIcon from '../components/ui/AppIcon.vue'
+import { BOTTOM_BAR_LINKS } from '../lib/navigation'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { watchFollowerNotices } from '../services/followerNotices'
 
@@ -41,14 +42,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopFollowerNotices()
 })
-
-const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
-  { name: 'Início', path: '/dashboard', icon: 'home' },
-  { name: 'Estante', path: '/estante', icon: 'book-open' },
-  { name: 'Explorar', path: '/explorar', icon: 'search' },
-  { name: 'IA', path: '/ai', icon: 'sparkles' },
-  { name: 'Perfil', path: '/perfil', icon: 'user' },
-]
 </script>
 
 <template>
@@ -62,7 +55,7 @@ const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
         class="fixed inset-0 z-50 lg:hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Menu de navegação"
+        aria-label="Mais opções"
         @keydown="onDrawerKeydown"
       >
         <div class="absolute inset-0 bg-hero/50 backdrop-blur-[2px]" aria-hidden="true" @click="closeSidebar"></div>
@@ -89,14 +82,14 @@ const mobileNavLinks: { name: string; path: string; icon: IconName }[] = [
       aria-label="Navegação inferior"
     >
       <RouterLink
-        v-for="item in mobileNavLinks"
+        v-for="item in BOTTOM_BAR_LINKS"
         :key="item.path"
         :to="item.path"
         class="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-fg-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         active-class="!text-primary"
       >
         <AppIcon :name="item.icon" class="h-5 w-5" />
-        <span class="text-[10px] font-semibold tracking-wide">{{ item.name }}</span>
+        <span class="text-[10px] font-semibold tracking-wide">{{ item.bottomBarName }}</span>
       </RouterLink>
     </nav>
   </div>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { avatarUrl, handle, logout, name } from '../../store/userStore'
 import { useConfirm } from '../../composables/useConfirm'
 import { signOutConfirmation } from '../../services/signOut'
-import AppIcon, { type IconName } from '../ui/AppIcon.vue'
+import { MOBILE_MENU_LINKS, NAV_LINKS } from '../../lib/navigation'
+import AppIcon from '../ui/AppIcon.vue'
 import UserAvatar from '../ui/UserAvatar.vue'
 import QuickPreferences from '../ui/QuickPreferences.vue'
 import FollowerNotices from './FollowerNotices.vue'
@@ -19,21 +21,8 @@ const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 const { confirm: confirmDialog } = useConfirm()
 
-interface NavLink {
-  name: string
-  path: string
-  icon: IconName
-}
-
-const mainLinks: NavLink[] = [
-  { name: 'Início', path: '/dashboard', icon: 'home' },
-  { name: 'Minha Estante', path: '/estante', icon: 'book-open' },
-  { name: 'Explorar', path: '/explorar', icon: 'search' },
-  { name: 'Readex AI', path: '/ai', icon: 'sparkles' },
-  { name: 'Comunidade', path: '/comunidade', icon: 'users' },
-  { name: 'Progresso', path: '/progresso', icon: 'chart-bar' },
-  { name: 'Perfil', path: '/perfil', icon: 'user' },
-]
+const links = computed(() => (props.isMobile ? MOBILE_MENU_LINKS : NAV_LINKS))
+const navLabel = computed(() => (props.isMobile ? 'Mais opções' : 'Navegação principal'))
 
 const handleLinkClick = () => {
   if (props.isMobile) emit('close')
@@ -65,9 +54,9 @@ const handleLogout = async () => {
       </button>
     </div>
 
-    <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Navegação principal">
+    <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4" :aria-label="navLabel">
       <RouterLink
-        v-for="link in mainLinks"
+        v-for="link in links"
         :key="link.path"
         :to="link.path"
         class="group flex items-center gap-3.5 rounded-xl px-4 py-3 text-sm font-medium text-fg-muted transition duration-150 hover:bg-primary/10 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -92,7 +81,7 @@ const handleLogout = async () => {
         Configurações
       </RouterLink>
 
-      <QuickPreferences variant="row" placement="top" align="left" />
+      <QuickPreferences v-if="!isMobile" variant="row" placement="top" align="left" />
 
       <InstallApp />
     </nav>

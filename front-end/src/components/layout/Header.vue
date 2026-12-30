@@ -12,7 +12,7 @@ const emit = defineEmits<{ toggleSidebar: [] }>()
 <template>
   <header class="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-border bg-surface/90 px-3 backdrop-blur-md">
     <div class="flex items-center gap-1">
-      <button type="button" class="icon-btn text-fg" aria-label="Abrir menu" @click="emit('toggleSidebar')">
+      <button type="button" class="icon-btn text-fg" aria-label="Mais opções" @click="emit('toggleSidebar')">
         <AppIcon name="menu" />
       </button>
       <RouterLink to="/dashboard" class="flex items-center gap-2 rounded-lg px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
