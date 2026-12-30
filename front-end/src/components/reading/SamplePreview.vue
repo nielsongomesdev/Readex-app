@@ -9,7 +9,7 @@ defineOptions({ name: 'SamplePreview' })
 const props = defineProps<{ identifiers: string[]; webUrl: string }>()
 
 const VIEWER_TIMEOUT_MS = 20000
-const NO_IDENTIFIER_MESSAGE = 'Este livro não tem um ISBN conhecido para localizar a amostra.'
+const NO_IDENTIFIER_MESSAGE = 'Não encontramos uma amostra deste livro no Google Books.'
 const TIMEOUT_MESSAGE = 'A amostra demorou demais para abrir. Você pode vê-la direto no Google Books.'
 const FAILURE_MESSAGES: Record<Exclude<SampleViewerStatus, 'ready'>, string> = {
   'not-found': 'Este livro não tem amostra liberada pela editora.',

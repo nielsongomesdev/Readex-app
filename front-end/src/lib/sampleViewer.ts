@@ -6,6 +6,16 @@ const STATUSES = ['ready', 'not-found', 'unavailable'] as const
 
 export type SampleViewerStatus = (typeof STATUSES)[number]
 
+export interface SampleSource {
+  googleVolumeId: string | null
+  identifiers: string[]
+}
+
+export function sampleViewerIdentifiers(sample: SampleSource): string[] {
+  const volume = sample.googleVolumeId ? [sample.googleVolumeId] : []
+  return [...new Set([...volume, ...sample.identifiers])]
+}
+
 export function sampleViewerUrl(identifiers: string[]): string {
   return `${SAMPLE_VIEWER_PATH}#${identifiers.map(encodeURIComponent).join(',')}`
 }

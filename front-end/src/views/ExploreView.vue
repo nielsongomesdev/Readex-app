@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
 import { booksApi, catalogApi, recordToSummary, volumeToSummary, type BookSummary } from '@/services/books'
-import { readingApi, type OpenLibraryBook } from '@/services/reading'
+import { LIBRARY_LANGUAGES, readingApi, type LibraryLanguage, type OpenLibraryBook } from '@/services/reading'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BookCover from '@/components/ui/BookCover.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -168,19 +168,32 @@ const openLibraryHasMore = ref(false)
 const loadingOpenLibrary = ref(true)
 const openLibraryError = ref('')
 
+const libraryLanguage = ref<LibraryLanguage>('pt')
+const libraryDescription = computed(() => LIBRARY_LANGUAGES.find((language) => language.id === libraryLanguage.value)?.description ?? '')
+
 const fetchOpenLibrary = async (page = 1) => {
+  const language = libraryLanguage.value
   loadingOpenLibrary.value = true
   openLibraryError.value = ''
   try {
-    const res = await readingApi.library({ language: 'pt', page })
+    const res = await readingApi.library({ language, page })
+    if (language !== libraryLanguage.value) return
     openLibrary.value = page === 1 ? res.data.items : [...openLibrary.value, ...res.data.items]
     openLibraryPage.value = res.data.page
     openLibraryHasMore.value = res.data.hasMore
   } catch (error) {
-    openLibraryError.value = getApiErrorMessage(error, 'A biblioteca aberta não carregou agora.')
+    if (language === libraryLanguage.value) openLibraryError.value = getApiErrorMessage(error, 'A biblioteca aberta não carregou agora.')
   } finally {
-    loadingOpenLibrary.value = false
+    if (language === libraryLanguage.value) loadingOpenLibrary.value = false
   }
+}
+
+const chooseLibraryLanguage = (language: LibraryLanguage) => {
+  if (language === libraryLanguage.value) return
+  libraryLanguage.value = language
+  openLibrary.value = []
+  openLibraryHasMore.value = false
+  fetchOpenLibrary()
 }
 
 const retryOpenLibrary = () => fetchOpenLibrary(openLibrary.value.length ? openLibraryPage.value + 1 : 1)
@@ -228,9 +241,24 @@ onBeforeUnmount(() => {
         <div class="flex items-start justify-between gap-3">
           <div>
             <h2 id="open-library-title" class="text-base font-bold text-fg">Para ler agora no Readex</h2>
-            <p class="text-xs font-medium text-fg-muted">Clássicos em domínio público com texto completo e gratuito, em português.</p>
+            <p class="text-xs font-medium text-fg-muted">{{ libraryDescription }}</p>
           </div>
           <span class="shrink-0 rounded-full bg-accent px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-fg">Leitura completa</span>
+        </div>
+
+        <div class="inline-flex rounded-xl border border-border bg-surface-2 p-1" role="radiogroup" aria-label="Idioma dos clássicos">
+          <button
+            v-for="language in LIBRARY_LANGUAGES"
+            :key="language.id"
+            type="button"
+            role="radio"
+            :aria-checked="libraryLanguage === language.id"
+            class="min-h-[44px] rounded-lg px-4 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[36px]"
+            :class="libraryLanguage === language.id ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'"
+            @click="chooseLibraryLanguage(language.id)"
+          >
+            {{ language.label }}
+          </button>
         </div>
 
         <div v-if="loadingOpenLibrary && openLibrary.length === 0" class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6" aria-busy="true">

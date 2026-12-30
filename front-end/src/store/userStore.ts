@@ -10,6 +10,8 @@ import {
 } from '../services/api'
 import { DEFAULT_AVATAR_PRESET } from '../lib/avatars'
 import { clearReaderPositions } from '../lib/readerPosition'
+import { offlineBookStore } from '../lib/offlineBooks'
+import { clearPendingProgress } from '../lib/pendingProgress'
 import { clearRecentSearches } from '../lib/recentSearches'
 
 export interface UserProfile {
@@ -138,12 +140,20 @@ export async function login(credentials: { email: string; password: string; reme
   return user.value
 }
 
+function clearDeviceLibrary(owner: string) {
+  if (!owner) return
+  clearPendingProgress(owner)
+  offlineBookStore.clear(owner).catch(() => undefined)
+}
+
 export function logout() {
+  clearDeviceLibrary(userId.value)
   clearSession()
 }
 
 export async function deleteAccount() {
   await api.delete('/users/me')
+  clearDeviceLibrary(userId.value)
   clearSession()
 }
 

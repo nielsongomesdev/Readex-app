@@ -73,6 +73,6 @@ describe('SamplePreview', () => {
     const wrapper = mountPreview([])
 
     expect(wrapper.find('iframe').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Este livro não tem um ISBN conhecido')
+    expect(wrapper.text()).toContain('Não encontramos uma amostra deste livro no Google Books.')
   })
 })

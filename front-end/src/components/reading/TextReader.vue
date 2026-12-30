@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useFocusMode } from '../../composables/useFocusMode'
+import { usePageTranslation } from '../../composables/usePageTranslation'
 import AppIcon from '../ui/AppIcon.vue'
 import ProgressBar from '../ui/ProgressBar.vue'
 
@@ -26,6 +27,7 @@ interface Segment {
 }
 
 const EMPHASIS_PATTERN = /_([^_\n]{1,300})_/g
+const TRANSLATION_DISCLAIMER = 'Tradução automática feita no seu aparelho. Pode conter erros.'
 
 const readSurface = (): Surface => {
   try {
@@ -54,8 +56,18 @@ const focus = useFocusMode()
 
 const pageCount = computed(() => props.pages.length)
 const current = computed(() => Math.min(Math.max(props.page, 1), Math.max(pageCount.value, 1)))
+const translation = usePageTranslation(
+  () => props.pages,
+  () => current.value,
+)
+const pageText = computed(() => translation.translatedText.value ?? props.pages[current.value - 1] ?? '')
+const translationNotice = computed(() => {
+  if (!translation.waiting.value) return TRANSLATION_DISCLAIMER
+  if (translation.status.value === 'preparing') return `Preparando o tradutor: ${translation.downloadPercent.value}%. Você pode voltar ao original a qualquer momento.`
+  return 'Traduzindo a página...'
+})
 const paragraphs = computed(() =>
-  (props.pages[current.value - 1] ?? '')
+  pageText.value
     .split(/\n\n+/)
     .filter(Boolean)
     .map(parseEmphasis),
@@ -82,9 +94,11 @@ const next = () => {
 
 const previous = () => goTo(current.value - 1)
 
+const turnForward = () => goTo(current.value + 1)
+
 const PAGE_TURN_KEYS: Record<string, () => void> = {
-  ArrowRight: next,
-  PageDown: next,
+  ArrowRight: turnForward,
+  PageDown: turnForward,
   ArrowLeft: previous,
   PageUp: previous,
 }
@@ -165,7 +179,7 @@ onBeforeUnmount(() => {
             type="button"
             role="radio"
             :aria-checked="surface === 'paper'"
-            class="min-h-[36px] rounded-lg px-3 text-xs font-semibold transition"
+            class="min-h-[44px] rounded-lg px-3 text-xs font-semibold transition sm:min-h-[36px]"
             :class="surface === 'paper' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'"
             @click="surface = 'paper'"
           >
@@ -175,14 +189,24 @@ onBeforeUnmount(() => {
             type="button"
             role="radio"
             :aria-checked="surface === 'sepia'"
-            class="min-h-[36px] rounded-lg px-3 text-xs font-semibold transition"
+            class="min-h-[44px] rounded-lg px-3 text-xs font-semibold transition sm:min-h-[36px]"
             :class="surface === 'sepia' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'"
             @click="surface = 'sepia'"
           >
             Sépia
           </button>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" aria-label="Entrar no modo foco em tela cheia" title="Modo foco" @click="focus.enter()">
+        <button
+          v-if="translation.available.value"
+          type="button"
+          class="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[36px]"
+          :aria-pressed="translation.active.value"
+          @click="translation.toggle()"
+        >
+          <AppIcon name="language" class="h-4 w-4" />
+          {{ translation.active.value ? 'Ver original' : 'Traduzir' }}
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[36px]" aria-label="Entrar no modo foco em tela cheia" title="Modo foco" @click="focus.enter()">
           <AppIcon name="expand" class="h-4 w-4" />
           <span class="hidden sm:inline">Modo foco</span>
         </button>
@@ -191,10 +215,21 @@ onBeforeUnmount(() => {
 
     <ProgressBar v-if="!focus.active.value" :value="percent" size="sm" label="Progresso da leitura no app" :animated="false" />
 
+    <p v-if="translation.active.value && !focus.active.value" class="flex items-center gap-2 text-[11px] font-semibold text-fg-muted" role="status">
+      <AppIcon name="language" class="h-4 w-4 shrink-0 text-primary" />
+      {{ translationNotice }}
+    </p>
+
     <article
       ref="articleRef"
       class="rounded-3xl border px-6 py-8 md:px-12 md:py-12"
-      :class="[surface === 'sepia' ? 'reader-sepia' : 'bg-surface', focus.active.value ? 'cursor-pointer select-text border-transparent' : 'border-border shadow-card']"
+      :class="[
+        surface === 'sepia' ? 'reader-sepia' : 'bg-surface',
+        focus.active.value ? 'cursor-pointer select-text border-transparent' : 'border-border shadow-card',
+        translation.waiting.value ? 'opacity-60' : '',
+      ]"
+      :aria-busy="translation.waiting.value"
+      :lang="translation.translatedText.value ? 'pt-BR' : undefined"
       @click="onArticleClick"
     >
       <p class="sr-only" role="status" aria-live="polite">Página {{ current }} de {{ pageCount }}</p>

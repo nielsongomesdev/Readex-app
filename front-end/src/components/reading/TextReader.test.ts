@@ -40,6 +40,17 @@ describe('TextReader', () => {
     wrapper.unmount()
   })
 
+  it('não conclui a leitura pelo teclado na última página', () => {
+    const wrapper = mountReader(3)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }))
+
+    expect(wrapper.emitted('finished')).toBeUndefined()
+    expect(wrapper.emitted('update:page')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('emite conclusão na última página', async () => {
     const wrapper = mountReader(3)
     await buttonByLabel(wrapper, 'Concluir leitura')!.trigger('click')
@@ -174,3 +185,142 @@ describe('TextReader no modo foco', () => {
   })
 })
 
+
+describe('TextReader com tradução', () => {
+  const ENGLISH_PAGE =
+    'Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it, and what is the use of a book, thought Alice, without pictures or conversations? So she was considering in her own mind whether the pleasure of making a daisy-chain would be worth the trouble of getting up and picking the daisies.'
+  const englishPages = Array.from({ length: 6 }, (_, index) => `${ENGLISH_PAGE} Page ${index + 1}.`)
+
+  const mountEnglishReader = async (page = 1) => {
+    const wrapper = mount(TextReader, {
+      props: { pages: englishPages, page, title: 'Alice' },
+      global: { stubs: { ProgressBar: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  const installTranslator = (translate = vi.fn(async (text: string) => `Traduzido: ${text.slice(-7)}`)) => {
+    vi.stubGlobal('Translator', {
+      availability: vi.fn(async () => 'available'),
+      create: vi.fn(async () => ({ translate, destroy: vi.fn() })),
+    })
+    return translate
+  }
+
+  const translateButton = (wrapper: Awaited<ReturnType<typeof mountEnglishReader>>) =>
+    wrapper.findAll('button').find((button) => ['Traduzir', 'Ver original'].includes(button.text()))
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.stubGlobal('scrollTo', vi.fn())
+  })
+
+  it('não mostra o botão em navegador sem tradutor', async () => {
+    const wrapper = await mountEnglishReader()
+
+    expect(translateButton(wrapper)).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('não mostra o botão em livro que já está em português', async () => {
+    installTranslator()
+    const wrapper = mount(TextReader, {
+      props: { pages, page: 1, title: 'Livro de teste' },
+      global: { stubs: { ProgressBar: true } },
+    })
+    await flushPromises()
+
+    expect(translateButton(wrapper)).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('traduz a página atual e identifica a tradução como automática', async () => {
+    installTranslator()
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('article').text()).toContain('Traduzido: Page 1.')
+    expect(wrapper.get('article').attributes('lang')).toBe('pt-BR')
+    expect(wrapper.text()).toContain('Tradução automática feita no seu aparelho. Pode conter erros.')
+    expect(translateButton(wrapper)!.attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('volta ao original pelo mesmo botão', async () => {
+    installTranslator()
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('article').text()).toContain('Alice was beginning')
+    expect(wrapper.get('article').attributes('lang')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('traduz a página seguinte ao virar a folha, sem traduzir de novo a que já foi', async () => {
+    const translate = installTranslator()
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ page: 2 })
+    await flushPromises()
+    await wrapper.setProps({ page: 1 })
+    await flushPromises()
+
+    expect(translate).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('article').text()).toContain('Traduzido: Page 1.')
+    wrapper.unmount()
+  })
+
+  it('deixa voltar ao original enquanto o tradutor ainda não respondeu', async () => {
+    installTranslator(vi.fn(() => new Promise<string>(() => undefined)))
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('article').attributes('aria-busy')).toBe('true')
+    expect(translateButton(wrapper)!.attributes('disabled')).toBeUndefined()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('article').attributes('aria-busy')).toBe('false')
+    expect(wrapper.get('article').text()).toContain('Alice was beginning')
+    expect(translateButton(wrapper)!.text()).toBe('Traduzir')
+    wrapper.unmount()
+  })
+
+  it('não pede a mesma página duas vezes quando o leitor liga a tradução de novo durante a espera', async () => {
+    const translate = installTranslator(vi.fn(() => new Promise<string>(() => undefined)))
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+    await translateButton(wrapper)!.trigger('click')
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(translate).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('mantém o original e desliga a tradução quando o navegador falha', async () => {
+    installTranslator(vi.fn(async () => Promise.reject(new Error('falha'))))
+    const wrapper = await mountEnglishReader()
+
+    await translateButton(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('article').text()).toContain('Alice was beginning')
+    expect(translateButton(wrapper)!.text()).toBe('Traduzir')
+    wrapper.unmount()
+  })
+})

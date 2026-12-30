@@ -101,4 +101,62 @@ describe('ExploreView', () => {
     expect(wrapper.text()).toContain('O Alienista')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
+
+  describe('idioma dos clássicos', () => {
+    const languageOption = (wrapper: Awaited<ReturnType<typeof mountExplore>>, label: string) =>
+      wrapper.findAll('[role="radio"]').find((option) => option.text() === label)!
+
+    it('começa em português', async () => {
+      const wrapper = await mountExplore()
+
+      expect(languageOption(wrapper, 'Português').attributes('aria-checked')).toBe('true')
+      expect(languageOption(wrapper, 'Inglês').attributes('aria-checked')).toBe('false')
+      expect(readingApi.library).toHaveBeenCalledWith({ language: 'pt', page: 1 })
+    })
+
+    it('troca a lista pelos clássicos em inglês e avisa sobre a tradução', async () => {
+      const library = vi.mocked(readingApi.library)
+      library.mockResolvedValueOnce(apiResponse(libraryPage([classic('PG1', 'Dom Casmurro')], 1, false)))
+      const wrapper = await mountExplore()
+
+      library.mockResolvedValueOnce(apiResponse(libraryPage([classic('PG11', "Alice's Adventures in Wonderland")], 1, false)))
+      await languageOption(wrapper, 'Inglês').trigger('click')
+      await flushPromises()
+
+      expect(library).toHaveBeenLastCalledWith({ language: 'en', page: 1 })
+      expect(wrapper.text()).toContain("Alice's Adventures in Wonderland")
+      expect(wrapper.text()).not.toContain('Dom Casmurro')
+      expect(wrapper.text()).toContain('o leitor traduz a página para português')
+      expect(languageOption(wrapper, 'Inglês').attributes('aria-checked')).toBe('true')
+    })
+
+    it('pede a próxima página no idioma escolhido', async () => {
+      const library = vi.mocked(readingApi.library)
+      const wrapper = await mountExplore()
+
+      library.mockResolvedValueOnce(apiResponse(libraryPage([classic('PG11', 'Alice')], 1, true)))
+      await languageOption(wrapper, 'Inglês').trigger('click')
+      await flushPromises()
+      await buttonByText(wrapper, 'Ver mais clássicos')?.trigger('click')
+      await flushPromises()
+
+      expect(library).toHaveBeenLastCalledWith({ language: 'en', page: 2 })
+    })
+
+    it('ignora a resposta atrasada do idioma anterior', async () => {
+      const library = vi.mocked(readingApi.library)
+      const slowPortuguese = deferred<ReturnType<typeof apiResponse<OpenLibraryPage>>>()
+      library.mockReturnValueOnce(slowPortuguese.promise)
+      const wrapper = await mountExplore()
+
+      library.mockResolvedValueOnce(apiResponse(libraryPage([classic('PG11', 'Alice')], 1, false)))
+      await languageOption(wrapper, 'Inglês').trigger('click')
+      await flushPromises()
+      slowPortuguese.resolve(apiResponse(libraryPage([classic('PG1', 'Dom Casmurro')], 1, false)))
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('Alice')
+      expect(wrapper.text()).not.toContain('Dom Casmurro')
+    })
+  })
 })

@@ -1,7 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
 import { BoundedCache } from "../lib/bounded-cache.js";
-import { getCatalogVolume } from "./catalog.service.js";
+import { forgetCatalogVolume, getCatalogVolume } from "./catalog.service.js";
 import { authorLastName, authorsMatch, titlesMatch } from "./ai/common.js";
 import {
   displayAuthorName,
@@ -117,6 +117,7 @@ async function downloadAndStoreText(bookId: string, book: GutendexBook): Promise
     update: { provider: "gutenberg", externalId: String(book.id), title, pageCount: pages.length, pages, sourceUrl },
     create: { bookId, provider: "gutenberg", externalId: String(book.id), title, pageCount: pages.length, pages, sourceUrl },
   });
+  forgetCatalogVolume(bookId);
   await evictOldestTexts(bookId);
   return { bookId, externalId: String(book.id), title, pageCount: pages.length, pages };
 }
@@ -248,14 +249,21 @@ async function sampleAvailability(bookId: string): Promise<ReadingAvailability> 
   };
 }
 
-export async function getReadingAvailability(bookId: string): Promise<ReadingAvailability> {
+async function fillMissingPageCount(bookId: string, pageCount: number) {
+  await prisma.book.updateMany({ where: { id: bookId, pageCount: null }, data: { pageCount } });
+}
+
+async function readableText(bookId: string): Promise<StoredText | null> {
   const gutenbergId = parseGutenbergId(bookId);
-  if (gutenbergId) return fullAvailability(bookId, await ensureGutenbergText(bookId, gutenbergId));
+  return gutenbergId ? ensureGutenbergText(bookId, gutenbergId) : resolveStoredText(bookId);
+}
 
-  const text = await resolveStoredText(bookId);
-  if (text) return fullAvailability(bookId, text);
+export async function getReadingAvailability(bookId: string): Promise<ReadingAvailability> {
+  const text = await readableText(bookId);
+  if (!text) return sampleAvailability(bookId);
 
-  return sampleAvailability(bookId);
+  await fillMissingPageCount(bookId, text.pageCount);
+  return fullAvailability(bookId, text);
 }
 
 export async function getReadingText(bookId: string): Promise<ReadingTextPayload> {

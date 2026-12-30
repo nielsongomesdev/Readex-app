@@ -35,6 +35,7 @@ interface CacheEntry<T> {
 
 const SEARCH_TTL_MS = 60 * 60 * 1000;
 const VOLUME_TTL_MS = 24 * 60 * 60 * 1000;
+const FALLBACK_VOLUME_TTL_MS = 10 * 60 * 1000;
 const GOOGLE_BACKOFF_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_CACHE_ENTRIES = 500;
@@ -303,8 +304,18 @@ async function volumeFromGutenberg(id: string, gutenbergId: number): Promise<Vol
   return volume;
 }
 
+const volumeCacheKey = (id: string) => `volume:${id}`;
+
+export function volumeCacheTtl(volume: Pick<Volume, "source">): number {
+  return volume.source === "local" ? FALLBACK_VOLUME_TTL_MS : VOLUME_TTL_MS;
+}
+
+export function forgetCatalogVolume(id: string) {
+  cache.delete(volumeCacheKey(id));
+}
+
 export async function getCatalogVolume(id: string): Promise<Volume> {
-  const cacheKey = `volume:${id}`;
+  const cacheKey = volumeCacheKey(id);
   const cached = readCache<Volume>(cacheKey);
   if (cached) return cached;
 
@@ -339,6 +350,6 @@ export async function getCatalogVolume(id: string): Promise<Volume> {
     throw new AppError("Não foi possível carregar este livro agora. Tente novamente em instantes.", 503);
   }
 
-  writeCache(cacheKey, volume, VOLUME_TTL_MS);
+  writeCache(cacheKey, volume, volumeCacheTtl(volume));
   return volume;
 }

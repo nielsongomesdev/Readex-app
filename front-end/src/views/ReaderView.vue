@@ -2,9 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getApiErrorMessage } from '@/services/api'
-import { booksApi, catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
+import { catalogApi, summaryToPayload, volumeToSummary, type BookSummary } from '@/services/books'
 import { shelfApi, computeProgress, type ShelfStatus } from '@/services/shelf'
 import { readingApi, type ReadingAvailability, type ReadingText } from '@/services/reading'
+import { findOfflineBook } from '@/services/offlineLibrary'
+import { saveProgress } from '@/services/progressSync'
+import { findPendingProgress } from '@/lib/pendingProgress'
+import type { OfflineBook } from '@/lib/offlineBooks'
 import { userId } from '@/store/userStore'
 import { useToast } from '@/composables/useToast'
 import { readerPositionKey, resumeReaderPage, toPhysicalPage } from '@/lib/readerPosition'
@@ -18,11 +22,15 @@ import LoadingState from '@/components/ui/LoadingState.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import TextReader from '@/components/reading/TextReader.vue'
 import SamplePreview from '@/components/reading/SamplePreview.vue'
+import { sampleViewerIdentifiers } from '@/lib/sampleViewer'
+import OfflineDownload from '@/components/reading/OfflineDownload.vue'
 import ProgressTracker from '@/components/reading/ProgressTracker.vue'
 import mascotCelebrate from '@/assets/images/mascote-1.png'
 import mascotReading from '@/assets/images/mascote-3.png'
 
 const AUTO_SAVE_DELAY_MS = 1200
+const OFFLINE_SAVE_NOTICE = 'Sem conexão. O progresso fica salvo neste aparelho e sincroniza depois.'
+const OFFLINE_FINISH_NOTICE = 'Leitura concluída. Ela entra em “Lidos” quando a conexão voltar.'
 
 const route = useRoute()
 const router = useRouter()
@@ -40,7 +48,10 @@ const checkingAvailability = ref(true)
 const text = ref<ReadingText | null>(null)
 const loadingText = ref(false)
 const textError = ref('')
+const availabilityError = ref('')
 const readerPage = ref(1)
+let readerMoved = false
+let offlineNoticeShown = false
 
 const currentPage = ref(0)
 const savedPage = ref(0)
@@ -53,8 +64,10 @@ const focusMode = ref(false)
 const pageCount = computed(() => book.value?.pageCount ?? null)
 const progress = computed(() => computeProgress(currentPage.value, pageCount.value))
 const isDirty = computed(() => currentPage.value !== savedPage.value)
-const canFinish = computed(() => Boolean(pageCount.value && currentPage.value >= pageCount.value))
 const mode = computed(() => availability.value?.kind ?? 'none')
+const offlineSource = computed(() =>
+  mode.value === 'full' && text.value && availability.value ? { text: text.value, availability: availability.value } : null,
+)
 
 const readStoredReaderPage = (): number | null => {
   try {
@@ -73,10 +86,10 @@ const storeReaderPage = (page: number) => {
   }
 }
 
-const ensureRegistered = async () => {
-  if (registered.value || !book.value) return
-  await booksApi.register(summaryToPayload(book.value))
-  registered.value = true
+const applyProgress = (pagesRead: number, shelfStatus: ShelfStatus) => {
+  status.value = shelfStatus
+  currentPage.value = pagesRead
+  savedPage.value = pagesRead
 }
 
 const applyShelfItem = async () => {
@@ -84,10 +97,22 @@ const applyShelfItem = async () => {
   const item = res.data.find((entry) => entry.bookId === bookId)
   if (!item) return
   registered.value = true
-  status.value = item.status
-  currentPage.value = item.pagesRead
-  savedPage.value = item.pagesRead
+  applyProgress(item.pagesRead, item.status)
   if (book.value && !book.value.pageCount && item.book?.pageCount) book.value = { ...book.value, pageCount: item.book.pageCount }
+}
+
+const resumeFromProgress = (readerTotal: number) =>
+  resumeReaderPage({
+    storedReaderPage: readStoredReaderPage(),
+    savedPhysicalPage: currentPage.value,
+    readerTotal,
+    physicalTotal: pageCount.value,
+  })
+
+const showText = (loaded: ReadingText) => {
+  text.value = loaded
+  if (book.value && !book.value.pageCount) book.value = { ...book.value, pageCount: loaded.pageCount }
+  readerPage.value = resumeFromProgress(loaded.pageCount)
 }
 
 const loadText = async () => {
@@ -95,14 +120,7 @@ const loadText = async () => {
   textError.value = ''
   try {
     const res = await readingApi.text(bookId)
-    text.value = res.data
-    if (book.value && !book.value.pageCount) book.value = { ...book.value, pageCount: res.data.pageCount }
-    readerPage.value = resumeReaderPage({
-      storedReaderPage: readStoredReaderPage(),
-      savedPhysicalPage: currentPage.value,
-      readerTotal: res.data.pageCount,
-      physicalTotal: pageCount.value,
-    })
+    showText(res.data)
   } catch (error) {
     textError.value = getApiErrorMessage(error, 'Não foi possível carregar o texto agora.')
   } finally {
@@ -112,20 +130,48 @@ const loadText = async () => {
 
 const loadAvailability = async () => {
   checkingAvailability.value = true
+  availabilityError.value = ''
   try {
     const res = await readingApi.availability(bookId)
     availability.value = res.data
     if (res.data.kind === 'full') await loadText()
-  } catch {
-    availability.value = { kind: 'none', external: {} }
+  } catch (error) {
+    availabilityError.value = getApiErrorMessage(error, 'Não foi possível verificar se este livro tem texto disponível.')
   } finally {
     checkingAvailability.value = false
   }
 }
 
+const mergeServerProgress = async () => {
+  try {
+    const res = await shelfApi.list()
+    const item = res.data.find((entry) => entry.bookId === bookId)
+    if (!item) return
+    registered.value = true
+    if (item.pagesRead <= currentPage.value || isDirty.value) return
+    applyProgress(item.pagesRead, item.status)
+    if (!readerMoved && text.value) readerPage.value = resumeFromProgress(text.value.pageCount)
+  } catch {
+    return
+  }
+}
+
+const openDownloaded = (offline: OfflineBook) => {
+  book.value = offline.book
+  availability.value = offline.availability
+  checkingAvailability.value = false
+  const pending = findPendingProgress(userId.value, bookId)
+  if (pending) applyProgress(pending.pagesRead, pending.status)
+  showText(offline.text)
+  loading.value = false
+  mergeServerProgress()
+}
+
 const load = async () => {
   loading.value = true
   errorMessage.value = ''
+  const offline = await findOfflineBook(bookId)
+  if (offline) return openDownloaded(offline)
   try {
     const volumeRes = await catalogApi.getVolume(bookId)
     book.value = volumeToSummary(volumeRes.data)
@@ -142,20 +188,27 @@ const load = async () => {
 let autoSave: number | undefined
 let queuedFinish: boolean | null = null
 
-const concludesReading = (finish: boolean) => finish || (mode.value !== 'full' && canFinish.value)
+const notifySavedOnDevice = (finished: boolean) => {
+  if (finished) return toast.info(OFFLINE_FINISH_NOTICE)
+  if (offlineNoticeShown) return
+  offlineNoticeShown = true
+  toast.info(OFFLINE_SAVE_NOTICE)
+}
 
 const persistProgress = async (finish: boolean) => {
-  await ensureRegistered()
-  const finished = concludesReading(finish)
+  if (!book.value) return
+  const finished = finish
   const nextStatus: ShelfStatus = finished ? 'Lido' : 'Lendo'
   const pages = finished && pageCount.value ? pageCount.value : currentPage.value
-  await shelfApi.save({ bookId, status: nextStatus, pagesRead: pages })
+  const outcome = await saveProgress({ book: summaryToPayload(book.value), status: nextStatus, pagesRead: pages, registered: registered.value })
+  const synced = outcome === 'saved'
+  registered.value = registered.value || synced
   status.value = nextStatus
   savedPage.value = pages
   lastSavedAt.value = new Date()
-  if (!finished) return
-  currentPage.value = pages
-  showFinishedModal.value = true
+  if (finished) currentPage.value = pages
+  if (!synced) return notifySavedOnDevice(finished)
+  if (finished) showFinishedModal.value = true
 }
 
 const runQueuedSave = () => {
@@ -195,6 +248,7 @@ watch(currentPage, () => {
 
 const onReaderPageChange = (page: number) => {
   if (!text.value) return
+  readerMoved = true
   readerPage.value = page
   storeReaderPage(page)
   currentPage.value = Math.max(currentPage.value, toPhysicalPage(page, text.value.pageCount, pageCount.value))
@@ -251,24 +305,29 @@ onBeforeUnmount(() => {
       </EmptyState>
 
       <div v-else class="space-y-6">
-        <section v-if="!focusMode" class="card flex gap-5 p-5 md:p-6">
-          <BookCover :src="book.cover" :title="book.title" size-class="w-24 h-36" rounded="rounded-xl" eager />
-          <div class="flex min-w-0 flex-1 flex-col justify-between">
-            <div>
-              <p class="section-title">
-                {{ mode === 'full' ? 'Leitura completa' : mode === 'sample' ? 'Amostra oficial' : 'Sessão de leitura' }}
-              </p>
-              <h1 class="mt-1 line-clamp-2 text-lg font-bold leading-snug text-fg md:text-xl">{{ book.title }}</h1>
-              <p class="truncate text-sm font-medium text-fg-muted">{{ book.author }}</p>
-            </div>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between text-xs font-bold text-gold">
-                <span v-if="pageCount">{{ currentPage }} de {{ pageCount }} páginas</span>
-                <span v-else>{{ currentPage }} páginas lidas</span>
-                <span v-if="pageCount">{{ progress }}%</span>
+        <section v-if="!focusMode" class="card p-5 md:p-6">
+          <div class="flex gap-5">
+            <BookCover :src="book.cover" :title="book.title" size-class="w-24 h-36" rounded="rounded-xl" eager />
+            <div class="flex min-w-0 flex-1 flex-col justify-between">
+              <div>
+                <p class="section-title">
+                  {{ mode === 'full' ? 'Leitura completa' : mode === 'sample' ? 'Amostra oficial' : 'Sessão de leitura' }}
+                </p>
+                <h1 class="mt-1 line-clamp-2 text-lg font-bold leading-snug text-fg md:text-xl">{{ book.title }}</h1>
+                <p class="truncate text-sm font-medium text-fg-muted">{{ book.author }}</p>
               </div>
-              <ProgressBar v-if="pageCount" :value="progress" size="sm" label="Progresso da leitura" :animated="false" />
+              <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs font-bold text-gold">
+                  <span v-if="pageCount">{{ currentPage }} de {{ pageCount }} páginas</span>
+                  <span v-else>{{ currentPage }} páginas lidas</span>
+                  <span v-if="pageCount">{{ progress }}%</span>
+                </div>
+                <ProgressBar v-if="pageCount" :value="progress" size="sm" label="Progresso da leitura" :animated="false" />
+              </div>
             </div>
+          </div>
+          <div v-if="offlineSource" class="mt-4 border-t border-border pt-3">
+            <OfflineDownload :book="book" :text="offlineSource.text" :availability="offlineSource.availability" />
           </div>
         </section>
 
@@ -296,7 +355,14 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else>
-          <SamplePreview v-if="mode === 'sample' && availability?.sample" :identifiers="availability.sample.identifiers" :web-url="availability.sample.webUrl" />
+          <SamplePreview v-if="mode === 'sample' && availability?.sample" :identifiers="sampleViewerIdentifiers(availability.sample)" :web-url="availability.sample.webUrl" />
+          <section v-else-if="availabilityError" class="card-muted flex flex-wrap items-center justify-between gap-3 p-4" role="alert">
+            <div class="flex min-w-0 flex-1 items-start gap-3">
+              <AppIcon name="info" class="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+              <p class="text-xs leading-relaxed text-fg-muted">{{ availabilityError }} Enquanto isso, você pode registrar o progresso abaixo.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm min-h-[44px] sm:min-h-[36px]" @click="loadAvailability">Tentar novamente</button>
+          </section>
           <section v-else class="card-muted flex items-start gap-3 p-4">
             <AppIcon name="info" class="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <p class="text-xs leading-relaxed text-fg-muted">

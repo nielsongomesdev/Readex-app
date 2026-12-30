@@ -32,6 +32,17 @@ export interface OpenLibraryPage {
   language: string
 }
 
+export type LibraryLanguage = 'pt' | 'en'
+
+export const LIBRARY_LANGUAGES: { id: LibraryLanguage; label: string; description: string }[] = [
+  { id: 'pt', label: 'Português', description: 'Clássicos em domínio público com texto completo e gratuito, em português.' },
+  {
+    id: 'en',
+    label: 'Inglês',
+    description: 'Clássicos em domínio público com texto completo e gratuito, em inglês. Em navegadores compatíveis, o leitor traduz a página para português.',
+  },
+]
+
 export const READING_LABELS: Record<ReadingKind, { badge: string; action: string; description: string }> = {
   full: {
     badge: 'Leitura completa no Readex',
@@ -57,7 +68,7 @@ export function isPublicDomainId(bookId: string): boolean {
 export const readingApi = {
   availability: (bookId: string) => api.get<ReadingAvailability>(`/reading/${encodeURIComponent(bookId)}`, { timeout: 45000 }),
   text: (bookId: string) => api.get<ReadingText>(`/reading/${encodeURIComponent(bookId)}/text`, { timeout: 45000 }),
-  library: (params: { language?: string; page?: number; topic?: string } = {}) =>
+  library: (params: { language?: LibraryLanguage; page?: number; topic?: string } = {}) =>
     api.get<OpenLibraryPage>('/reading/library', {
       params: {
         language: params.language ?? 'pt',

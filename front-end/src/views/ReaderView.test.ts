@@ -8,6 +8,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: router.push }), useRout
 import ReaderView from './ReaderView.vue'
 import TextReader from '@/components/reading/TextReader.vue'
 import AppModal from '@/components/ui/AppModal.vue'
+import ProgressTracker from '@/components/reading/ProgressTracker.vue'
 import LoadingState from '@/components/ui/LoadingState.vue'
 import { booksApi, catalogApi, type BookRecord, type CatalogVolume } from '@/services/books'
 import { shelfApi, type ShelfItem } from '@/services/shelf'
@@ -97,6 +98,52 @@ describe('ReaderView', () => {
     expect(save).toHaveBeenCalledWith({ bookId: BOOK_ID, status: 'Lido', pagesRead: LAST_PAGE })
     expect(wrapper.findComponent(AppModal).props('open')).toBe(true)
     wrapper.unmount()
+  })
+
+  describe('livro sem texto no Readex', () => {
+    const paperVolume: CatalogVolume = { ...volume, volumeInfo: { ...volume.volumeInfo, pageCount: LAST_PAGE } }
+
+    beforeEach(() => {
+      vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(paperVolume))
+      vi.mocked(readingApi.availability).mockResolvedValue(apiResponse<ReadingAvailability>({ kind: 'none', external: {} }))
+    })
+
+    it('não conclui o livro sozinho quando o controle manual chega na última página', async () => {
+      const wrapper = await mountReader()
+
+      wrapper.findComponent(ProgressTracker).vm.$emit('update:currentPage', LAST_PAGE)
+      await waitForAutoSave()
+
+      expect(save).toHaveBeenCalledWith({ bookId: BOOK_ID, status: 'Lendo', pagesRead: LAST_PAGE })
+      expect(wrapper.findComponent(AppModal).props('open')).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('conclui pelo botão de concluir do controle manual', async () => {
+      const wrapper = await mountReader()
+
+      wrapper.findComponent(ProgressTracker).vm.$emit('finish')
+      await flushPromises()
+
+      expect(save).toHaveBeenCalledWith({ bookId: BOOK_ID, status: 'Lido', pagesRead: LAST_PAGE })
+      wrapper.unmount()
+    })
+  })
+
+  describe('falha ao verificar a disponibilidade', () => {
+    it('mostra o motivo com nova tentativa em vez de dizer que o livro não é domínio público', async () => {
+      vi.mocked(readingApi.availability).mockRejectedValueOnce(new Error('falha'))
+      const wrapper = await mountReader()
+
+      expect(wrapper.find('[role="alert"]').text()).toContain('registrar o progresso abaixo')
+      expect(wrapper.text()).not.toContain('não é domínio público')
+
+      await wrapper.findAll('button').find((button) => button.text() === 'Tentar novamente')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(TextReader).exists()).toBe(true)
+      wrapper.unmount()
+    })
   })
 
   it('salva o progresso pendente ao sair do leitor', async () => {

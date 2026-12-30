@@ -20,13 +20,23 @@ timer.startPage.value = props.currentPage
 
 const pagesThisSession = computed(() => Math.max(0, props.currentPage - timer.startPage.value))
 
+const MAX_PAGES_WITHOUT_TOTAL = 100000
+
 const clampPage = (value: number) => {
-  const max = props.pageCount ?? Number.MAX_SAFE_INTEGER
-  return Math.min(max, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)))
+  const max = props.pageCount ?? MAX_PAGES_WITHOUT_TOTAL
+  return Math.min(max, Math.max(0, Math.round(value)))
 }
 
 const changePage = (delta: number) => emit('update:currentPage', clampPage(props.currentPage + delta))
 const setPage = (value: number) => emit('update:currentPage', clampPage(value))
+
+const onPageTyped = (event: Event) => {
+  const field = event.target as HTMLInputElement
+  const typed = field.value.trim() === '' ? Number.NaN : Number(field.value)
+  const page = Number.isFinite(typed) ? clampPage(typed) : props.currentPage
+  field.value = String(page)
+  emit('update:currentPage', page)
+}
 
 const formatClock = (date: Date | null) => (date ? date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '')
 </script>
@@ -50,10 +60,10 @@ const formatClock = (date: Date | null) => (date ? date.toLocaleTimeString('pt-B
             :value="currentPage"
             type="number"
             min="0"
-            :max="pageCount ?? undefined"
+            :max="pageCount ?? MAX_PAGES_WITHOUT_TOTAL"
             inputmode="numeric"
             class="input w-28 py-3 text-center text-3xl font-bold"
-            @change="setPage(Number(($event.target as HTMLInputElement).value))"
+            @change="onPageTyped"
           />
         </label>
         <button type="button" class="icon-btn border border-border" aria-label="Avançar uma página" @click="changePage(1)"><AppIcon name="plus" /></button>
@@ -71,7 +81,7 @@ const formatClock = (date: Date | null) => (date ? date.toLocaleTimeString('pt-B
         @input="setPage(Number(($event.target as HTMLInputElement).value))"
       />
 
-      <p class="text-center text-[11px] font-medium text-fg-muted">Use as setas do teclado para avançar ou voltar uma página. O progresso é salvo automaticamente.</p>
+      <p class="text-center text-[11px] font-medium text-fg-muted">O progresso é salvo automaticamente. Para marcar como lido, use “Concluir livro”.</p>
 
       <div class="flex flex-wrap justify-center gap-2">
         <button type="button" :disabled="saving || !isDirty" class="btn btn-primary btn-sm" @click="emit('save')">

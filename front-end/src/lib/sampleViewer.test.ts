@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { readViewerStatus, sampleViewerUrl } from './sampleViewer'
+import { readViewerStatus, sampleViewerIdentifiers, sampleViewerUrl } from './sampleViewer'
+
+describe('sampleViewerIdentifiers', () => {
+  it('tenta primeiro o volume do Google e depois os ISBNs', () => {
+    expect(sampleViewerIdentifiers({ googleVolumeId: 'y_ZCDwAAQBAJ', identifiers: ['ISBN:9788532512062'] })).toEqual(['y_ZCDwAAQBAJ', 'ISBN:9788532512062'])
+  })
+
+  it('usa o volume do Google quando o livro veio sem ISBN', () => {
+    expect(sampleViewerIdentifiers({ googleVolumeId: 'y_ZCDwAAQBAJ', identifiers: [] })).toEqual(['y_ZCDwAAQBAJ'])
+  })
+
+  it('usa só os ISBNs quando o livro não é do Google', () => {
+    expect(sampleViewerIdentifiers({ googleVolumeId: null, identifiers: ['ISBN:9722325337'] })).toEqual(['ISBN:9722325337'])
+  })
+
+  it('não repete identificadores', () => {
+    expect(sampleViewerIdentifiers({ googleVolumeId: 'abc', identifiers: ['abc'] })).toEqual(['abc'])
+  })
+})
 
 describe('sampleViewerUrl', () => {
   it('passa os identificadores no fragmento, que não vai para o servidor nem quebra o cache offline', () => {

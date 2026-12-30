@@ -5,7 +5,7 @@ import type { GutendexBook } from "./gutenberg.service.js";
 const prisma = vi.hoisted(() => ({
   readingText: { findUnique: vi.fn(), upsert: vi.fn(), count: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
   readingLookup: { findUnique: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
-  book: { findUnique: vi.fn() },
+  book: { findUnique: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(),
 }));
 vi.mock("../lib/prisma.js", () => ({ prisma }));
@@ -21,9 +21,11 @@ vi.mock("./gutenberg.service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./gutenberg.service.js")>()),
   ...gutenberg,
 }));
+const catalog = vi.hoisted(() => ({ forgetCatalogVolume: vi.fn() }));
 vi.mock("./catalog.service.js", () => ({
   getCatalogVolume: vi.fn().mockRejectedValue(new Error("catálogo indisponível")),
   searchCatalog: vi.fn(),
+  ...catalog,
 }));
 
 const { getPublicDomainLibrary, getReadingAvailability, getReadingText } = await import("./reading.service.js");
@@ -54,11 +56,27 @@ beforeEach(() => {
   prisma.readingLookup.findUnique.mockResolvedValue(null);
   prisma.readingLookup.upsert.mockResolvedValue(undefined);
   prisma.$transaction.mockResolvedValue(undefined);
+  prisma.book.updateMany.mockResolvedValue({ count: 0 });
   gutenberg.getGutendexBook.mockResolvedValue(gutendexBook());
   gutenberg.downloadGutenbergText.mockResolvedValue(BOOK_TEXT);
 });
 
 describe("texto de clássicos", () => {
+  it("descarta o volume em cache depois de gravar o texto, para o total de páginas aparecer", async () => {
+    await getReadingText("PG55752");
+
+    expect(catalog.forgetCatalogVolume).toHaveBeenCalledWith("PG55752");
+  });
+
+  it("preenche o total de páginas do livro já registrado sem total", async () => {
+    const availability = await getReadingAvailability("PG55752");
+
+    expect(prisma.book.updateMany).toHaveBeenCalledWith({
+      where: { id: "PG55752", pageCount: null },
+      data: { pageCount: availability.full?.pageCount },
+    });
+  });
+
   it("baixa o livro uma única vez quando chegam pedidos simultâneos", async () => {
     const [first, second] = await Promise.all([getReadingText("PG55752"), getReadingText("PG55752")]);
 

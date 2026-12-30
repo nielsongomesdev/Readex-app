@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { getApiErrorMessage } from '@/services/api'
 import { shelfApi, shelfItemToBook, type ShelfBook, type ShelfStatus } from '@/services/shelf'
+import { syncPendingProgress } from '@/services/progressSync'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BookCover from '@/components/ui/BookCover.vue'
 import ProgressBar from '@/components/ui/ProgressBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import OfflineShelf from '@/components/reading/OfflineShelf.vue'
 import mascotReading from '@/assets/images/mascote-3.png'
 
 type TabId = 'todos' | 'Lendo' | 'Quero Ler' | 'Lido'
@@ -61,6 +63,7 @@ const fetchShelf = async () => {
   loading.value = true
   errorMessage.value = ''
   try {
+    await syncPendingProgress()
     const res = await shelfApi.list()
     books.value = (res.data || []).map(shelfItemToBook)
   } catch (error) {
@@ -84,6 +87,8 @@ onMounted(fetchShelf)
         </RouterLink>
       </template>
     </PageHeader>
+
+    <OfflineShelf />
 
     <div class="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
       <div class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none md:mx-0 md:px-0" role="tablist" aria-label="Filtrar estante">
