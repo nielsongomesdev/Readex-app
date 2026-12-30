@@ -29,7 +29,7 @@ describe('ReloadPrompt', () => {
     sw.state!.needRefresh.value = true
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.text()).toContain('Nova versão do Readex disponível.')
+    expect(wrapper.text()).toContain('Nova versão disponível.')
     expect(sw.updateServiceWorker).not.toHaveBeenCalled()
 
     await wrapper.findAll('button').find((button) => button.text() === 'Atualizar')?.trigger('click')

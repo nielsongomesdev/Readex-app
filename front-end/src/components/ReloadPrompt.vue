@@ -24,8 +24,8 @@ const close = () => {
       role="status"
       class="fixed bottom-[calc(7.5rem+env(safe-area-inset-bottom))] left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-3 rounded-2xl border border-border bg-ink px-4 py-3 text-ink-fg shadow-pop"
     >
-      <p class="flex-1 text-sm font-medium leading-snug">
-        <template v-if="needRefresh">Nova versão do Readex disponível.</template>
+      <p class="flex-1 text-balance text-sm font-medium leading-snug">
+        <template v-if="needRefresh">Nova versão disponível.</template>
         <template v-else>Readex pronto para uso offline.</template>
       </p>
       <button v-if="needRefresh" type="button" class="btn btn-accent btn-sm" @click="updateServiceWorker(true)">Atualizar</button>
