@@ -250,6 +250,7 @@ async function sampleAvailability(bookId: string): Promise<ReadingAvailability> 
 }
 
 async function fillMissingPageCount(bookId: string, pageCount: number) {
+  if (!parseGutenbergId(bookId)) return;
   await prisma.book.updateMany({ where: { id: bookId, pageCount: null }, data: { pageCount } });
 }
 

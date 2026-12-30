@@ -77,6 +77,16 @@ describe("texto de clássicos", () => {
     });
   });
 
+  it("não grava o total de páginas quando o texto veio de uma busca aproximada por título", async () => {
+    prisma.readingLookup.findUnique.mockResolvedValue({ bookId: "volume-google", kind: "full", externalId: "55752", checkedAt: new Date() });
+    prisma.readingText.findUnique.mockResolvedValue({ bookId: "volume-google", externalId: "55752", title: "Dom Casmurro", pageCount: 292, pages: [BOOK_TEXT] });
+
+    const availability = await getReadingAvailability("volume-google");
+
+    expect(availability.kind).toBe("full");
+    expect(prisma.book.updateMany).not.toHaveBeenCalled();
+  });
+
   it("baixa o livro uma única vez quando chegam pedidos simultâneos", async () => {
     const [first, second] = await Promise.all([getReadingText("PG55752"), getReadingText("PG55752")]);
 

@@ -58,5 +58,10 @@ export function useMemoryOfflineStore() {
     owned.forEach((record) => records.delete(key(userId, record.bookId)))
   })
 
+  vi.spyOn(offlineBookStore, 'clearOthers').mockImplementation(async (userId) => {
+    const fromOthers = [...records.values()].filter((record) => record.userId !== userId)
+    fromOthers.forEach((record) => records.delete(key(record.userId, record.bookId)))
+  })
+
   return records
 }

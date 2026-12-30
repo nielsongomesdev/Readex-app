@@ -42,6 +42,11 @@ async function run<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStor
   }
 }
 
+type RecordKey = [userId: string, bookId: string]
+
+const isRecordKey = (key: IDBValidKey): key is RecordKey =>
+  Array.isArray(key) && key.length === 2 && key.every((part) => typeof part === 'string')
+
 export const offlineBookStore = {
   async put(record: OfflineBook): Promise<void> {
     await run('readwrite', (store) => store.put(record))
@@ -63,6 +68,12 @@ export const offlineBookStore = {
   async clear(userId: string): Promise<void> {
     const records = await this.list(userId)
     await Promise.all(records.map((record) => this.remove(userId, record.bookId)))
+  },
+
+  async clearOthers(userId: string): Promise<void> {
+    const keys = await run('readonly', (store) => store.getAllKeys())
+    const fromOthers = keys.filter(isRecordKey).filter(([owner]) => owner !== userId)
+    await Promise.all(fromOthers.map(([owner, bookId]) => this.remove(owner, bookId)))
   },
 }
 

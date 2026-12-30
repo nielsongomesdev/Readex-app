@@ -11,7 +11,7 @@ import {
 import { DEFAULT_AVATAR_PRESET } from '../lib/avatars'
 import { clearReaderPositions } from '../lib/readerPosition'
 import { offlineBookStore } from '../lib/offlineBooks'
-import { clearPendingProgress } from '../lib/pendingProgress'
+import { clearOtherPendingProgress, clearPendingProgress } from '../lib/pendingProgress'
 import { clearRecentSearches } from '../lib/recentSearches'
 
 export interface UserProfile {
@@ -94,10 +94,17 @@ function persistUser(profile: UserProfile) {
   storage?.setItem(USER_STORAGE_KEY, JSON.stringify(profile))
 }
 
+function clearOtherReadersLibrary(owner: string) {
+  clearOtherPendingProgress(owner)
+  offlineBookStore.clearOthers(owner).catch(() => undefined)
+}
+
 export function setSession(newToken: string, rawUser: RawUser, remember = true) {
+  const profile = normalizeUser(rawUser)
   token.value = newToken
   storeToken(newToken, remember)
-  persistUser(normalizeUser(rawUser))
+  persistUser(profile)
+  clearOtherReadersLibrary(profile.id)
 }
 
 export function renewSessionToken(newToken: string) {

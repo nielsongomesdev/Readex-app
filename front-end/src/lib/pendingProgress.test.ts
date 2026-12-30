@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearPendingProgress, findPendingProgress, readPendingProgress, removePendingProgress, storePendingProgress, type PendingProgress } from './pendingProgress'
+import { clearOtherPendingProgress, clearPendingProgress, findPendingProgress, readPendingProgress, removePendingProgress, storePendingProgress, type PendingProgress } from './pendingProgress'
 
 const entry = (bookId: string, pagesRead: number): PendingProgress => ({
   bookId,
@@ -50,6 +50,18 @@ describe('progresso pendente de sincronização', () => {
 
     expect(readPendingProgress('alice')).toEqual([])
     expect(localStorage.length).toBe(0)
+  })
+
+  it('apaga o progresso das outras contas sem tocar no da conta atual nem em outros dados', () => {
+    storePendingProgress('alice', entry('PG1', 5))
+    storePendingProgress('bruno', entry('PG3', 9))
+    localStorage.setItem('theme', 'dark')
+
+    clearOtherPendingProgress('bruno')
+
+    expect(readPendingProgress('alice')).toEqual([])
+    expect(readPendingProgress('bruno')).toHaveLength(1)
+    expect(localStorage.getItem('theme')).toBe('dark')
   })
 
   it('ignora um registro corrompido', () => {

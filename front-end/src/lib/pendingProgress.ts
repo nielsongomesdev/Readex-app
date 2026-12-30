@@ -50,3 +50,13 @@ export function removePendingProgress(userId: string, bookId: string) {
 export function clearPendingProgress(userId: string) {
   writePendingProgress(userId, [])
 }
+
+export function clearOtherPendingProgress(userId: string) {
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(PREFIX) && key !== storageKey(userId))
+      .forEach((key) => localStorage.removeItem(key))
+  } catch {
+    return
+  }
+}
