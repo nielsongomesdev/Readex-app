@@ -68,7 +68,7 @@ onBeforeUnmount(() => {
     <div class="flex min-h-dvh min-w-0 flex-1 flex-col lg:pl-sidebar">
       <Header class="lg:hidden" @toggle-sidebar="toggleSidebar" />
 
-      <main class="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 md:px-8 md:pt-8 lg:pb-10">
+      <main class="mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 md:px-8 md:pt-8 lg:pb-10">
         <router-view v-slot="{ Component, route: childRoute }">
           <Transition name="page" mode="out-in">
             <component :is="Component" :key="childRoute.path" />
@@ -78,7 +78,7 @@ onBeforeUnmount(() => {
     </div>
 
     <nav
-      class="safe-bottom fixed inset-x-0 bottom-0 z-40 flex h-16 items-stretch justify-around border-t border-border bg-surface/95 px-1 backdrop-blur-md lg:hidden"
+      class="safe-bottom fixed inset-x-0 bottom-0 z-40 box-content flex h-16 items-stretch justify-around border-t border-border bg-surface/95 px-1 backdrop-blur-md lg:hidden"
       aria-label="Navegação inferior"
     >
       <RouterLink
