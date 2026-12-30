@@ -391,6 +391,24 @@ describe("resenhas, curtidas e seguidores", () => {
     expect(tooMany.statusCode).toBe(400);
   });
 
+  it("mostra a qualquer leitor logado quem segue e quem é seguido por outro leitor", async () => {
+    const followers = await app.inject({ method: "GET", url: `/users/${alice.id}/followers`, headers: auth(bruno) });
+    const followerEdges = followers.json<{ follower: Record<string, unknown> }[]>();
+    expect(followerEdges.map((edge) => edge.follower.id)).toEqual([bruno.id]);
+    expect(followerEdges[0]?.follower).not.toHaveProperty("email");
+
+    const following = await app.inject({ method: "GET", url: `/users/${bruno.id}/following`, headers: auth(alice) });
+    const followingEdges = following.json<{ following: Record<string, unknown> }[]>();
+    expect(followingEdges.map((edge) => edge.following.id)).toEqual([alice.id]);
+    expect(followingEdges[0]?.following).not.toHaveProperty("email");
+
+    const anonymous = await app.inject({ method: "GET", url: `/users/${alice.id}/followers` });
+    expect(anonymous.statusCode).toBe(401);
+
+    const tooMany = await app.inject({ method: "GET", url: `/users/${alice.id}/following?limit=501`, headers: auth(bruno) });
+    expect(tooMany.statusCode).toBe(400);
+  });
+
   it("avisa quem foi seguido até o aviso ser visto", async () => {
     type RecentFollowers = {
       unseenCount: number;

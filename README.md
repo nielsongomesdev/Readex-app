@@ -49,6 +49,7 @@ Nielson e Anderson
 | POST | `/reviews/:id/like` | sim | Curte / descurte uma resenha |
 | POST / DELETE | `/users/:id/follow`, `/users/:id/unfollow` | sim | Seguir / deixar de seguir |
 | GET | `/followers`, `/following` | sim | Seguidores e seguindo, do mais recente para o mais antigo. Aceita `limit` (1 a 500, padrão 500) e `offset` |
+| GET | `/users/:id/followers`, `/users/:id/following` | sim | Seguidores e seguindo de qualquer leitor, com os mesmos `limit` e `offset` |
 | GET | `/followers/recent` | sim | Avisos de novos seguidores: os 20 mais recentes, quais ainda não foram vistos e o total de não vistos |
 | POST | `/followers/seen` | sim | Marca os avisos de seguidores como vistos até a data enviada em `until` |
 | GET | `/ai/status` | sim | Informa se os recursos de IA estão ativos, provedor, modelo e recursos disponíveis |

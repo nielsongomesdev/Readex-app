@@ -7,6 +7,7 @@ import AppIcon, { type IconName } from '../ui/AppIcon.vue'
 import UserAvatar from '../ui/UserAvatar.vue'
 import QuickPreferences from '../ui/QuickPreferences.vue'
 import FollowerNotices from './FollowerNotices.vue'
+import InstallApp from './InstallApp.vue'
 import mascotLogo from '../../assets/images/mascote-3.png'
 import mascotBye from '../../assets/images/mascote-2.png'
 
@@ -92,6 +93,8 @@ const handleLogout = async () => {
       </RouterLink>
 
       <QuickPreferences variant="row" placement="top" align="left" />
+
+      <InstallApp />
     </nav>
 
     <div class="border-t border-border p-3">

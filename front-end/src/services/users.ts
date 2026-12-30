@@ -70,6 +70,8 @@ export const usersApi = {
   unfollow: (id: string) => api.delete(`/users/${encodeURIComponent(id)}/unfollow`),
   followers: () => api.get<FollowEdge[]>('/followers'),
   following: () => api.get<FollowEdge[]>('/following'),
+  followersOf: (id: string) => api.get<FollowEdge[]>(`/users/${encodeURIComponent(id)}/followers`),
+  followingOf: (id: string) => api.get<FollowEdge[]>(`/users/${encodeURIComponent(id)}/following`),
   recentFollowers: () => api.get<RecentFollowers>('/followers/recent'),
   markFollowersSeen: (until: string) => api.post('/followers/seen', { until }),
 }

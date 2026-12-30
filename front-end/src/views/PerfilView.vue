@@ -13,6 +13,7 @@ import StarRating from '@/components/ui/StarRating.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import FollowListModal, { type FollowListKind } from '@/components/profile/FollowListModal.vue'
 import mascotProfile from '@/assets/images/mascote-2.png'
 
 type ProfileTab = 'Lendo' | 'Lido' | 'Quero Ler' | 'resenhas'
@@ -43,6 +44,7 @@ const reviews = ref<Review[]>([])
 const followersCount = ref(0)
 const followingCount = ref(0)
 const activeTab = ref<ProfileTab>('Lendo')
+const openFollowList = ref<FollowListKind | null>(null)
 
 const header = computed(() => {
   if (isOwn.value) {
@@ -62,6 +64,13 @@ const counts = computed(() => ({
   followers: isOwn.value ? followersCount.value : (other.value?.followersCount ?? 0),
   following: isOwn.value ? followingCount.value : (other.value?.followingCount ?? 0),
 }))
+
+const profileId = computed(() => (isOwn.value ? userId.value : viewedId.value))
+
+const followLists = computed<{ kind: FollowListKind; label: string; count: number }[]>(() => [
+  { kind: 'followers', label: 'Seguidores', count: counts.value.followers },
+  { kind: 'following', label: 'Seguindo', count: counts.value.following },
+])
 
 const tabs = computed<{ id: ProfileTab; name: string; count: number }[]>(() => {
   if (!isOwn.value) return [{ id: 'resenhas', name: 'Resenhas', count: reviews.value.length }]
@@ -219,13 +228,19 @@ onMounted(load)
                 <dd class="text-2xl font-bold leading-none" v-count-up="counts.reviews"></dd>
                 <dt class="mt-1 text-[10px] font-semibold uppercase tracking-wider text-hero-muted">Resenhas</dt>
               </div>
-              <div class="text-center">
-                <dd class="text-2xl font-bold leading-none" v-count-up="counts.followers"></dd>
-                <dt class="mt-1 text-[10px] font-semibold uppercase tracking-wider text-hero-muted">Seguidores</dt>
-              </div>
-              <div class="text-center">
-                <dd class="text-2xl font-bold leading-none" v-count-up="counts.following"></dd>
-                <dt class="mt-1 text-[10px] font-semibold uppercase tracking-wider text-hero-muted">Seguindo</dt>
+              <div v-for="list in followLists" :key="list.kind" class="group relative text-center">
+                <dd class="text-2xl font-bold leading-none transition group-hover:text-accent" v-count-up="list.count"></dd>
+                <dt class="mt-1 text-[10px] font-semibold uppercase tracking-wider text-hero-muted">
+                  <button
+                    type="button"
+                    class="cursor-pointer uppercase tracking-wider underline-offset-2 after:absolute after:-inset-2 after:rounded-xl after:content-[''] focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring group-hover:underline"
+                    aria-haspopup="dialog"
+                    :aria-label="`Ver ${list.label.toLowerCase()}: ${list.count}`"
+                    @click="openFollowList = list.kind"
+                  >
+                    {{ list.label }}
+                  </button>
+                </dt>
               </div>
             </dl>
           </div>
@@ -288,6 +303,8 @@ onMounted(load)
           </article>
         </div>
       </section>
+
+      <FollowListModal :user-id="profileId" :kind="openFollowList" :is-own="isOwn" @close="openFollowList = null" />
 
       <section v-if="isOwn" class="space-y-3" aria-labelledby="activity-title">
         <h2 id="activity-title" class="section-title">Atividade recente</h2>
