@@ -425,6 +425,22 @@ describe("resenhas, curtidas e seguidores", () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
+  it("informa no aviso se a pessoa já foi seguida de volta", async () => {
+    const followedBack = async () => {
+      const recent = await app.inject({ method: "GET", url: "/followers/recent", headers: auth(alice) });
+      return recent.json<{ followers: { followedBack: boolean }[] }>().followers[0]?.followedBack;
+    };
+    expect(await followedBack()).toBe(false);
+
+    const follow = await app.inject({ method: "POST", url: `/users/${bruno.id}/follow`, headers: auth(alice) });
+    expect(follow.statusCode).toBe(201);
+    try {
+      expect(await followedBack()).toBe(true);
+    } finally {
+      await app.inject({ method: "DELETE", url: `/users/${bruno.id}/unfollow`, headers: auth(alice) });
+    }
+  });
+
   it("volta a avisar quando outra pessoa segue depois do último aviso visto", async () => {
     const carla = await registerAndLogin("carla");
     try {

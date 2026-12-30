@@ -10,6 +10,7 @@ import { readingApi, READING_LABELS, type ReadingAvailability } from '@/services
 import { userId } from '@/store/userStore'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTextTranslation } from '@/composables/useTextTranslation'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ZoomableCover from '@/components/ui/ZoomableCover.vue'
 import ProgressBar from '@/components/ui/ProgressBar.vue'
@@ -66,11 +67,14 @@ const communityAverage = computed(() => {
 
 const myReview = computed(() => reviews.value.find((review) => review.userId === userId.value) ?? null)
 
-const synopsisIsLong = computed(() => (book.value?.description.length ?? 0) > 600)
+const translation = useTextTranslation(() => ({ title: book.value?.title ?? '', description: book.value?.description ?? '' }))
+const displayTitle = computed(() => translation.translated.value?.title ?? book.value?.title ?? '')
+const description = computed(() => translation.translated.value?.description ?? book.value?.description ?? '')
+
+const synopsisIsLong = computed(() => description.value.length > 600)
 const synopsisText = computed(() => {
-  const text = book.value?.description ?? ''
-  if (!synopsisIsLong.value || synopsisExpanded.value) return text
-  return `${text.slice(0, 600).trimEnd()}…`
+  if (!synopsisIsLong.value || synopsisExpanded.value) return description.value
+  return `${description.value.slice(0, 600).trimEnd()}…`
 })
 
 const insightsEnabled = computed(() => Boolean(aiStatus.value?.enabled && aiStatus.value.features.includes('insights')))
@@ -292,7 +296,7 @@ onMounted(load)
           <ZoomableCover :src="book.cover" :title="book.title" :author="book.author" size-class="w-36 h-52 md:w-40 md:h-60" rounded="rounded-2xl" />
           <div class="min-w-0 flex-1 space-y-4">
             <div>
-              <h2 class="text-2xl font-bold leading-tight tracking-tight md:text-3xl lg:text-4xl">{{ book.title }}</h2>
+              <h2 class="text-2xl font-bold leading-tight tracking-tight md:text-3xl lg:text-4xl">{{ displayTitle }}</h2>
               <p class="mt-1.5 text-base text-hero-muted">{{ book.author }}</p>
               <p v-if="checkingAvailability" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-hero-muted" role="status">
                 <span class="thinking-dot inline-block h-1.5 w-1.5 rounded-full bg-accent"></span>
@@ -362,6 +366,16 @@ onMounted(load)
                   <AppIcon name="pencil" class="h-4 w-4" />
                   {{ myReview ? 'Editar minha resenha' : 'Escrever resenha' }}
                 </RouterLink>
+                <button
+                  v-if="translation.available.value"
+                  type="button"
+                  class="btn btn-sm border border-hero-fg/20 bg-hero-fg/10 text-hero-fg hover:bg-hero-fg/20"
+                  :aria-pressed="translation.active.value"
+                  @click="translation.toggle"
+                >
+                  <AppIcon name="language" class="h-4 w-4" />
+                  {{ translation.active.value ? 'Ver original' : 'Traduzir' }}
+                </button>
               </div>
             </div>
           </div>
@@ -427,6 +441,7 @@ onMounted(load)
         <div class="space-y-6 lg:col-span-2">
           <section class="card p-6" aria-labelledby="synopsis-title">
             <h2 id="synopsis-title" class="section-title mb-3">Sinopse</h2>
+            <p v-if="translation.active.value" role="status" class="mb-3 text-xs font-semibold text-fg-muted">{{ translation.notice.value }}</p>
             <p v-if="book.description" class="whitespace-pre-line text-sm leading-relaxed text-fg-muted">{{ synopsisText }}</p>
             <p v-else class="text-sm font-medium text-fg-muted">Este livro ainda não tem sinopse no catálogo.</p>
             <button v-if="synopsisIsLong" type="button" class="mt-3 text-xs font-bold text-primary hover:underline" @click="synopsisExpanded = !synopsisExpanded">

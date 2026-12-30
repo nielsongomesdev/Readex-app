@@ -58,12 +58,17 @@ export class FollowService {
       this.followRepository.getFollowers(userId, { limit: RECENT_FOLLOWERS_LIMIT, offset: 0 }),
       this.followRepository.countFollowersAfter(userId, seenAt),
     ]);
+    const followedBack = await this.followRepository.findFollowedAmong(
+      userId,
+      edges.map((edge) => edge.followerId)
+    );
     return {
       unseenCount,
       followers: edges.map((edge) => ({
         follower: withAvatarReference(edge.follower),
         followedAt: edge.createdAt,
         unseen: isUnseen(edge.createdAt, seenAt),
+        followedBack: followedBack.has(edge.followerId),
       })),
     };
   }

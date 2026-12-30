@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useToast } from '@/composables/useToast'
 import { timeAgo } from '@/lib/relativeTime'
-import { followerNotices, markFollowerNoticesSeen, unseenFollowers } from '@/services/followerNotices'
+import { getApiErrorMessage } from '@/services/api'
+import { followBack, followerNotices, markFollowerNoticesSeen, unseenFollowers } from '@/services/followerNotices'
 import AppIcon from '../ui/AppIcon.vue'
 import AppModal from '../ui/AppModal.vue'
 import UserAvatar from '../ui/UserAvatar.vue'
@@ -12,7 +14,9 @@ withDefaults(defineProps<{ variant?: 'icon' | 'row' }>(), { variant: 'icon' })
 
 const MAX_BADGE_COUNT = 9
 
+const toast = useToast()
 const open = ref(false)
+const followsInProgress = ref(new Set<string>())
 
 const badge = computed(() => (unseenFollowers.value > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(unseenFollowers.value)))
 
@@ -24,6 +28,24 @@ const label = computed(() => {
 const openNotices = () => {
   open.value = true
   void markFollowerNoticesSeen()
+}
+
+const setFollowInProgress = (followerId: string, inProgress: boolean) => {
+  const next = new Set(followsInProgress.value)
+  if (inProgress) next.add(followerId)
+  else next.delete(followerId)
+  followsInProgress.value = next
+}
+
+const follow = async (followerId: string) => {
+  setFollowInProgress(followerId, true)
+  try {
+    await followBack(followerId)
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Não foi possível seguir agora. Tente de novo.'))
+  } finally {
+    setFollowInProgress(followerId, false)
+  }
 }
 </script>
 
@@ -70,11 +92,15 @@ const openNotices = () => {
       Nenhum aviso por enquanto. Quando alguém seguir você, aparece aqui.
     </p>
     <ul v-else class="-mx-2 space-y-1">
-      <li v-for="notice in followerNotices" :key="notice.follower.id">
+      <li
+        v-for="notice in followerNotices"
+        :key="notice.follower.id"
+        class="flex items-center gap-2 rounded-xl px-2 py-2"
+        :class="notice.unseen ? 'bg-primary/5' : ''"
+      >
         <RouterLink
           :to="`/leitores/${notice.follower.id}`"
-          class="flex min-h-[56px] items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :class="notice.unseen ? 'bg-primary/5' : ''"
+          class="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-lg transition hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           @click="open = false"
         >
           <UserAvatar :src="notice.follower.avatarUrl" :name="notice.follower.name" size-class="h-10 w-10" />
@@ -82,10 +108,25 @@ const openNotices = () => {
             <span class="block text-sm leading-snug text-fg">
               <strong class="font-bold">{{ notice.follower.name }}</strong> começou a seguir você
             </span>
-            <span class="mt-0.5 block text-xs font-medium text-fg-muted">{{ timeAgo(notice.followedAt) }}</span>
+            <span class="mt-0.5 block text-xs font-medium text-fg-muted">
+              <span v-if="notice.unseen" class="font-bold text-primary">Novo · </span>{{ timeAgo(notice.followedAt) }}
+            </span>
           </span>
-          <span v-if="notice.unseen" class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">Novo</span>
         </RouterLink>
+        <span v-if="notice.followedBack" class="inline-flex shrink-0 items-center gap-1 px-2 text-xs font-bold text-fg-muted">
+          <AppIcon name="check" class="h-4 w-4" />
+          Seguindo
+        </span>
+        <button
+          v-else
+          type="button"
+          class="btn btn-secondary btn-sm min-h-[44px] shrink-0 sm:min-h-[36px]"
+          :disabled="followsInProgress.has(notice.follower.id)"
+          :aria-label="`Seguir ${notice.follower.name} de volta`"
+          @click="follow(notice.follower.id)"
+        >
+          Seguir de volta
+        </button>
       </li>
     </ul>
   </AppModal>

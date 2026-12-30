@@ -18,11 +18,11 @@ function countStopwords(words: string[], language: TextLanguage): number {
   return words.filter((word) => STOPWORDS[language].has(word)).length
 }
 
-export function detectTextLanguage(pages: string[]): TextLanguage | null {
+export function detectTextLanguage(pages: string[], minStopwords: number = MIN_STOPWORDS): TextLanguage | null {
   const words = samplePages(pages).join(' ').toLowerCase().match(/\p{L}+/gu) ?? []
   const english = countStopwords(words, 'en')
   const portuguese = countStopwords(words, 'pt')
-  if (english + portuguese < MIN_STOPWORDS) return null
+  if (english + portuguese < minStopwords) return null
   if (english >= portuguese * DOMINANCE_RATIO) return 'en'
   if (portuguese >= english * DOMINANCE_RATIO) return 'pt'
   return null

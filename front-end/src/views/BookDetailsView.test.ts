@@ -98,4 +98,86 @@ describe('BookDetailsView', () => {
     expect(catalogApi.getVolume).toHaveBeenCalledWith(BOOK_ID)
     wrapper.unmount()
   })
+
+  describe('tradução do título e da sinopse', () => {
+    const ENGLISH_SYNOPSIS =
+      'The story of the captain and his ship. It was the whale that had taken his leg, and the crew was not ready for the hunt.'
+    const englishVolume: CatalogVolume = {
+      id: BOOK_ID,
+      source: 'google',
+      volumeInfo: { title: 'Moby Dick; Or, The Whale', authors: ['Herman Melville'], description: ENGLISH_SYNOPSIS },
+    }
+    const translateButton = (wrapper: ReturnType<typeof shallowMount>, label: string) =>
+      wrapper.findAll('button').find((button) => button.text() === label)
+
+    const stubTranslator = (translate: (text: string) => Promise<string>) =>
+      vi.stubGlobal('Translator', {
+        availability: async () => 'available',
+        create: async () => ({ translate, destroy: () => undefined }),
+      })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('traduz o título e a sinopse e volta ao original', async () => {
+      stubTranslator(async (text) => `PT: ${text}`)
+      vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(englishVolume))
+      const wrapper = await mountDetails()
+
+      await translateButton(wrapper, 'Traduzir')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('section h2').text()).toBe('PT: Moby Dick; Or, The Whale')
+      expect(wrapper.get('[aria-labelledby="synopsis-title"]').text()).toContain(`PT: ${ENGLISH_SYNOPSIS}`)
+      expect(wrapper.get('[aria-labelledby="synopsis-title"] [role="status"]').text()).toContain('Tradução automática')
+
+      await translateButton(wrapper, 'Ver original')!.trigger('click')
+
+      expect(wrapper.get('section h2').text()).toBe('Moby Dick; Or, The Whale')
+      expect(wrapper.get('[aria-labelledby="synopsis-title"]').text()).toContain(ENGLISH_SYNOPSIS)
+      expect(wrapper.find('[aria-labelledby="synopsis-title"] [role="status"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('mantém o original quando a tradução falha', async () => {
+      stubTranslator(async () => {
+        throw new Error('modelo indisponível')
+      })
+      vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(englishVolume))
+      const wrapper = await mountDetails()
+
+      await translateButton(wrapper, 'Traduzir')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('section h2').text()).toBe('Moby Dick; Or, The Whale')
+      expect(translateButton(wrapper, 'Traduzir')).toBeDefined()
+      wrapper.unmount()
+    })
+
+    it('não oferece tradução para livro em português', async () => {
+      stubTranslator(async (text) => text)
+      const portugueseVolume: CatalogVolume = {
+        ...englishVolume,
+        volumeInfo: {
+          title: 'Dom Casmurro',
+          authors: ['Machado de Assis'],
+          description: 'A história de um homem que não sabe se a mulher o traiu com um amigo, em uma narrativa de ciúme e de dúvida.',
+        },
+      }
+      vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(portugueseVolume))
+      const wrapper = await mountDetails()
+
+      expect(translateButton(wrapper, 'Traduzir')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('não oferece tradução quando o navegador não tem tradutor', async () => {
+      vi.mocked(catalogApi.getVolume).mockResolvedValue(apiResponse(englishVolume))
+      const wrapper = await mountDetails()
+
+      expect(translateButton(wrapper, 'Traduzir')).toBeUndefined()
+      wrapper.unmount()
+    })
+  })
 })

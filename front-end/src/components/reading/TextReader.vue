@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useFocusMode } from '../../composables/useFocusMode'
 import { usePageTranslation } from '../../composables/usePageTranslation'
+import { TRANSLATION_DISCLAIMER } from '../../services/pageTranslator'
 import AppIcon from '../ui/AppIcon.vue'
 import ProgressBar from '../ui/ProgressBar.vue'
 
@@ -32,7 +33,6 @@ interface Segment {
 }
 
 const EMPHASIS_PATTERN = /_([^_\n]{1,300})_/g
-const TRANSLATION_DISCLAIMER = 'Tradução automática feita no seu aparelho. Pode conter erros.'
 
 const readSurface = (): Surface => {
   try {

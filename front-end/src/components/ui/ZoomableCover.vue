@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { largeCoverUrl } from '@/lib/coverImage'
-import AppIcon from './AppIcon.vue'
 import AppModal from './AppModal.vue'
 import BookCover from './BookCover.vue'
 
@@ -41,18 +40,12 @@ watch(cover, () => {
   <template v-else>
     <button
       type="button"
-      class="group relative shrink-0 cursor-zoom-in transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      class="shrink-0 cursor-zoom-in transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       :class="rounded"
       :aria-label="`Ampliar a capa de ${title}`"
       @click="open = true"
     >
       <BookCover :src="cover" :title="title" :size-class="sizeClass" :rounded="rounded" eager />
-      <span
-        class="pointer-events-none absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white opacity-80 transition group-hover:opacity-100 group-focus-visible:opacity-100"
-        aria-hidden="true"
-      >
-        <AppIcon name="expand" class="h-4 w-4" />
-      </span>
     </button>
 
     <AppModal :open="open" :title="title" :description="author" size="lg" @close="open = false">

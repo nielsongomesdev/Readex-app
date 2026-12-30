@@ -42,6 +42,15 @@ export class FollowRepository {
     });
   }
 
+  async findFollowedAmong(userId: string, candidateIds: string[]): Promise<Set<string>> {
+    if (candidateIds.length === 0) return new Set();
+    const edges = await prisma.follow.findMany({
+      where: { followerId: userId, followingId: { in: candidateIds } },
+      select: { followingId: true },
+    });
+    return new Set(edges.map((edge) => edge.followingId));
+  }
+
   async findFollowersSeenAt(userId: string): Promise<Date | null> {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { followersSeenAt: true } });
     return user?.followersSeenAt ?? null;

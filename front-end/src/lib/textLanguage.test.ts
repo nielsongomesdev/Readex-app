@@ -28,6 +28,13 @@ describe('detectTextLanguage', () => {
     expect(detectTextLanguage([])).toBeNull()
   })
 
+  it('reconhece um texto curto quando o mínimo de palavras é reduzido', () => {
+    const synopsis = ['The story of the captain and his ship. It was the whale that had taken his leg.']
+
+    expect(detectTextLanguage(synopsis)).toBeNull()
+    expect(detectTextLanguage(synopsis, 5)).toBe('en')
+  })
+
   it('não arrisca quando os idiomas se misturam', () => {
     expect(detectTextLanguage(book(`${ENGLISH} ${PORTUGUESE}`))).toBeNull()
   })

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { followerNotices, markFollowerNoticesSeen, unseenFollowers, watchFollowerNotices } from './followerNotices'
+import { followBack, followerNotices, markFollowerNoticesSeen, unseenFollowers, watchFollowerNotices } from './followerNotices'
 import { usersApi, type FollowerNotice, type RecentFollowers } from './users'
 
 const notice = (id: string, followedAt: string, unseen: boolean): FollowerNotice => ({
   follower: { id, name: `Leitor ${id}`, handle: null, bio: null, avatarUrl: null, createdAt: '2026-01-01T00:00:00.000Z' },
   followedAt,
   unseen,
+  followedBack: false,
 })
 
 const NEWEST = '2026-12-30T12:00:00.000Z'
@@ -98,6 +99,43 @@ describe('avisos de novos seguidores', () => {
     await markFollowerNoticesSeen()
 
     expect(markSeen).not.toHaveBeenCalled()
+  })
+
+  it('marca o aviso como seguido de volta depois de seguir', async () => {
+    answerWith(RECENT)
+    const follow = vi.spyOn(usersApi, 'follow').mockResolvedValue({} as Awaited<ReturnType<typeof usersApi.follow>>)
+    stop = watchFollowerNotices()
+    await vi.advanceTimersByTimeAsync(0)
+
+    await followBack('bruno')
+
+    expect(follow).toHaveBeenCalledWith('bruno')
+    expect(followerNotices.value.map((item) => [item.follower.id, item.followedBack])).toEqual([
+      ['bruno', true],
+      ['carla', false],
+    ])
+  })
+
+  it('trata como seguido quando a API avisa que a pessoa já era seguida', async () => {
+    answerWith(RECENT)
+    vi.spyOn(usersApi, 'follow').mockRejectedValue({ isAxiosError: true, response: { status: 409 } })
+    stop = watchFollowerNotices()
+    await vi.advanceTimersByTimeAsync(0)
+
+    await followBack('bruno')
+
+    expect(followerNotices.value[0]?.followedBack).toBe(true)
+  })
+
+  it('mantém o aviso como está quando seguir de volta falha', async () => {
+    answerWith(RECENT)
+    vi.spyOn(usersApi, 'follow').mockRejectedValue({ isAxiosError: true, response: { status: 500 } })
+    stop = watchFollowerNotices()
+    await vi.advanceTimersByTimeAsync(0)
+
+    await expect(followBack('bruno')).rejects.toBeTruthy()
+
+    expect(followerNotices.value[0]?.followedBack).toBe(false)
   })
 
   it('limpa os avisos e para de buscar ao sair da área logada', async () => {

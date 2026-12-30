@@ -27,6 +27,7 @@ export interface FollowerNotice {
   follower: PublicUser
   followedAt: string
   unseen: boolean
+  followedBack: boolean
 }
 
 export interface RecentFollowers {

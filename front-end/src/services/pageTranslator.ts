@@ -3,6 +3,8 @@ const TARGET_LANGUAGE = 'pt'
 const UNAVAILABLE = 'unavailable'
 const PARAGRAPH_BREAK = /\n\n+/
 
+export const TRANSLATION_DISCLAIMER = 'Tradução automática feita no seu aparelho. Pode conter erros.'
+
 interface LanguagePair {
   sourceLanguage: string
   targetLanguage: string

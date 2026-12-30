@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import FollowerNotices from './FollowerNotices.vue'
 import { followerNotices, unseenFollowers } from '@/services/followerNotices'
 import { usersApi, type FollowerNotice } from '@/services/users'
 
-const notice = (id: string, name: string, unseen: boolean): FollowerNotice => ({
+const notice = (id: string, name: string, unseen: boolean, followedBack = false): FollowerNotice => ({
   follower: { id, name, handle: null, bio: null, avatarUrl: null, createdAt: '2026-01-01T00:00:00.000Z' },
   followedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
   unseen,
+  followedBack,
 })
 
 const mountNotices = (variant: 'icon' | 'row' = 'icon') =>
@@ -20,7 +21,7 @@ describe('FollowerNotices', () => {
 
   beforeEach(() => {
     vi.spyOn(usersApi, 'markFollowersSeen').mockResolvedValue({} as Awaited<ReturnType<typeof usersApi.markFollowersSeen>>)
-    followerNotices.value = [notice('bruno', 'Bruno Ramalho', true), notice('carla', 'Carla Dias', false)]
+    followerNotices.value = [notice('bruno', 'Bruno Ramalho', true), notice('carla', 'Carla Dias', false, true)]
     unseenFollowers.value = 1
   })
 
@@ -70,6 +71,41 @@ describe('FollowerNotices', () => {
     const links = wrapper.findAllComponents(RouterLinkStub)
 
     expect(links.map((link) => link.props('to'))).toEqual(['/leitores/bruno', '/leitores/carla'])
+  })
+
+  it('oferece seguir de volta só para quem ainda não é seguido', async () => {
+    wrapper = mountNotices()
+    await wrapper.get('button').trigger('click')
+
+    const items = [...(dialog()?.querySelectorAll('li') ?? [])]
+
+    expect(items[0]?.querySelector('button')?.getAttribute('aria-label')).toBe('Seguir Bruno Ramalho de volta')
+    expect(items[1]?.querySelector('button')).toBeNull()
+    expect(items[1]?.textContent).toContain('Seguindo')
+  })
+
+  it('segue de volta e troca o botão por "Seguindo"', async () => {
+    const follow = vi.spyOn(usersApi, 'follow').mockResolvedValue({} as Awaited<ReturnType<typeof usersApi.follow>>)
+    wrapper = mountNotices()
+    await wrapper.get('button').trigger('click')
+
+    dialog()?.querySelector<HTMLButtonElement>('li button')?.click()
+    await flushPromises()
+
+    expect(follow).toHaveBeenCalledWith('bruno')
+    expect(dialog()?.querySelector('li button')).toBeNull()
+    expect(dialog()?.querySelector('li')?.textContent).toContain('Seguindo')
+  })
+
+  it('mantém o botão quando seguir de volta falha', async () => {
+    vi.spyOn(usersApi, 'follow').mockRejectedValue(new Error('sem rede'))
+    wrapper = mountNotices()
+    await wrapper.get('button').trigger('click')
+
+    dialog()?.querySelector<HTMLButtonElement>('li button')?.click()
+    await flushPromises()
+
+    expect(dialog()?.querySelector<HTMLButtonElement>('li button')?.disabled).toBe(false)
   })
 
   it('explica quando ainda não há avisos', async () => {

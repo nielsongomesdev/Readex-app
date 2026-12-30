@@ -1,7 +1,9 @@
 import { ref } from 'vue'
+import { responseStatus } from './api'
 import { usersApi, type FollowerNotice } from './users'
 
 const REFRESH_INTERVAL_MS = 60_000
+const ALREADY_FOLLOWING_STATUS = 409
 
 export const followerNotices = ref<FollowerNotice[]>([])
 export const unseenFollowers = ref(0)
@@ -33,6 +35,21 @@ export async function markFollowerNoticesSeen(): Promise<void> {
   } catch {
     return
   }
+}
+
+function markFollowedBack(followerId: string) {
+  followerNotices.value = followerNotices.value.map((notice) =>
+    notice.follower.id === followerId ? { ...notice, followedBack: true } : notice,
+  )
+}
+
+export async function followBack(followerId: string): Promise<void> {
+  try {
+    await usersApi.follow(followerId)
+  } catch (error) {
+    if (responseStatus(error) !== ALREADY_FOLLOWING_STATUS) throw error
+  }
+  markFollowedBack(followerId)
 }
 
 export function watchFollowerNotices(): () => void {
