@@ -498,6 +498,27 @@ describe("IA e leitura quando o provedor não responde", () => {
   });
 });
 
+describe("tradução pela IA", () => {
+  it("exige login e recusa pedidos fora do formato", async () => {
+    const anonymous = await app.inject({ method: "POST", url: "/ai/translations", payload: { texts: ["Sea stories"] } });
+    expect(anonymous.statusCode).toBe(401);
+
+    const empty = await app.inject({ method: "POST", url: "/ai/translations", headers: auth(alice), payload: { texts: [] } });
+    expect(empty.statusCode).toBe(400);
+
+    const tooMany = await app.inject({
+      method: "POST",
+      url: "/ai/translations",
+      headers: auth(alice),
+      payload: { texts: Array.from({ length: 13 }, (_, index) => `Text ${index}`) },
+    });
+    expect(tooMany.statusCode).toBe(400);
+
+    const tooLong = await app.inject({ method: "POST", url: "/ai/translations", headers: auth(alice), payload: { texts: ["a".repeat(8001)] } });
+    expect(tooLong.statusCode).toBe(400);
+  });
+});
+
 describe("exclusão de conta", () => {
   it("invalida o token depois de excluir a conta", async () => {
     const user = await registerAndLogin("carla");

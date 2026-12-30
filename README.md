@@ -59,6 +59,7 @@ Nielson e Anderson
 | GET / DELETE | `/ai/assistant/conversation` | sim | Histórico da conversa com o assistente / apaga o histórico |
 | POST | `/ai/assistant/messages` | sim | Envia uma pergunta ao assistente, que responde com o contexto da estante e sugere livros verificados |
 | POST | `/ai/reviews/assist` | sim | Ajuda na resenha: perguntas de reflexão (`questions`) ou revisão do próprio texto (`polish`) |
+| POST | `/ai/translations` | sim | Traduz textos em inglês para português (até 12 por pedido), reaproveitando o que já foi traduzido |
 | GET | `/reading/library?language=pt\|en&page=&topic=` | sim | Biblioteca aberta: clássicos de domínio público mais baixados no Project Gutenberg, só literatura, com capa e categorias |
 | GET | `/reading/:bookId` | sim | O que dá para ler no app: `full` (texto completo de domínio público), `sample` (amostra oficial do Google Books) ou `none`, com links externos |
 | GET | `/reading/:bookId/text` | sim | Texto completo paginado (≈1.600 caracteres por página) de um livro `full`; guardado no banco e com `Cache-Control` de 1 dia |
@@ -82,10 +83,11 @@ O que a IA faz (todas as chamadas acontecem no servidor, com saída em JSON vali
 - **Perfil literário** (`/ai/profile`): estatísticas calculadas pelo servidor (lidos, páginas, nota média, categorias e autores mais presentes) e, com pelo menos 2 livros ou 1 resenha, uma análise com traços, pontos fortes, sugestões para diversificar e um próximo passo. Cache em `UserAiProfile`.
 - **Assistente** (`/ai/assistant/*`): conversa com histórico persistido por usuário (`AiConversation`/`AiMessage`), com o contexto real da estante, resenhas, meta e gêneros. Compara livros, sugere o que ler em seguida e monta planos, sempre como sugestão (nunca cria metas sozinho). Livros citados passam pela mesma verificação de catálogo. O usuário pode apagar o histórico.
 - **Ajuda na resenha** (`/ai/reviews/assist`): perguntas de reflexão sobre o livro e o rascunho, ou revisão de clareza e gramática do texto do leitor sem acrescentar opiniões. A resenha continua sendo do leitor.
+- **Tradução** (`/ai/translations`): quando o navegador não tem tradutor embutido (caso do celular), o botão Traduzir do leitor e da página do livro usa a IA do servidor. Cada tradução fica guardada em `Translation` e é reaproveitada por todos os leitores, então a mesma página só é enviada ao provedor uma vez.
 
 Privacidade e segurança: a chave fica só no servidor; tudo o que vem do usuário ou de catálogos entra no prompt entre marcadores `<dados>` e a instrução do sistema trata esse conteúdo como dado, nunca como instrução. Cada usuário só acessa os próprios dados, e o app envia apenas primeiro nome, título, autor, sinopse, status, notas, comentários e preferências de leitura, nunca e-mail ou senha. As chamadas têm timeout de 30 s.
 
-Controle de custo e cota: toda chamada é registrada em `AiUsage` antes de ir ao provedor, inclusive as que falham. Os tetos `AI_MONTHLY_LIMIT` (padrão 300 chamadas/mês no total), `AI_USER_HOURLY_LIMIT` (padrão 20 por usuário/hora) e `AI_USER_DAILY_LIMIT` (padrão 40 por usuário/dia) bloqueiam novas gerações com HTTP 429, mantendo o conteúdo já gerado disponível. Sem `AI_PROVIDER`, as rotas respondem 503 e o front esconde os recursos.
+Controle de custo e cota: toda chamada é registrada em `AiUsage` antes de ir ao provedor, inclusive as que falham. Os tetos `AI_MONTHLY_LIMIT` (padrão 300 chamadas/mês no total), `AI_USER_HOURLY_LIMIT` (padrão 20 por usuário/hora) e `AI_USER_DAILY_LIMIT` (padrão 40 por usuário/dia) bloqueiam novas gerações com HTTP 429, mantendo o conteúdo já gerado disponível. A tradução tem orçamento próprio e não consome esses tetos: `AI_TRANSLATION_DAILY_LIMIT` (padrão 500 chamadas/dia no total) e `AI_TRANSLATION_USER_HOURLY_LIMIT` (padrão 120 por usuário/hora). Sem `AI_PROVIDER`, as rotas respondem 503 e o front esconde os recursos.
 
 Atenção: no plano gratuito do Gemini, o Google pode usar os dados enviados para melhorar seus produtos.
 

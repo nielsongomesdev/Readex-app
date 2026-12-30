@@ -211,3 +211,13 @@ model ReadingLookup {
   externalId String?
   checkedAt  DateTime  @default(now())
 }
+
+model Translation {
+  sourceHash String   @id
+  text       String
+  provider   String
+  model      String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}

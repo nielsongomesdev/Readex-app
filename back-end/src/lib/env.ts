@@ -76,4 +76,6 @@ export const env = {
   aiMonthlyLimit: nonNegativeInteger("AI_MONTHLY_LIMIT", process.env.AI_MONTHLY_LIMIT, 300),
   aiUserHourlyLimit: nonNegativeInteger("AI_USER_HOURLY_LIMIT", process.env.AI_USER_HOURLY_LIMIT, 20),
   aiUserDailyLimit: nonNegativeInteger("AI_USER_DAILY_LIMIT", process.env.AI_USER_DAILY_LIMIT, 40),
+  aiTranslationDailyLimit: nonNegativeInteger("AI_TRANSLATION_DAILY_LIMIT", process.env.AI_TRANSLATION_DAILY_LIMIT, 500),
+  aiTranslationUserHourlyLimit: nonNegativeInteger("AI_TRANSLATION_USER_HOURLY_LIMIT", process.env.AI_TRANSLATION_USER_HOURLY_LIMIT, 120),
 };

@@ -1,18 +1,25 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { detectTextLanguage } from '@/lib/textLanguage'
-import { TRANSLATION_DISCLAIMER, canTranslateToPortuguese, createPageTranslator, type PageTranslator } from '@/services/pageTranslator'
+import {
+  TRANSLATION_DISCLAIMERS,
+  canTranslateToPortuguese,
+  createPageTranslator,
+  translationFailureMessage,
+  type PageTranslator,
+  type TranslationSource,
+} from '@/services/pageTranslator'
 import { useToast } from './useToast'
 
 type TranslationStatus = 'idle' | 'preparing' | 'translating'
 
 const MIN_STOPWORDS_IN_SHORT_TEXT = 5
-const FAILURE_MESSAGE = 'Não foi possível traduzir agora. O texto original continua disponível.'
 
 const isEnglish = (group: string[]) => detectTextLanguage([group.join(' ')], MIN_STOPWORDS_IN_SHORT_TEXT) === 'en'
 
 export function useTextTranslation(textGroups: () => string[][]) {
   const toast = useToast()
-  const browserSupportsIt = ref(false)
+  const canTranslate = ref(false)
+  const source = ref<TranslationSource>('device')
   const active = ref(false)
   const status = ref<TranslationStatus>('idle')
   const downloadPercent = ref(0)
@@ -28,20 +35,26 @@ export function useTextTranslation(textGroups: () => string[][]) {
     ),
   ])
   const pendingTexts = computed(() => englishTexts.value.filter((text) => !translations.value.has(text)))
-  const available = computed(() => browserSupportsIt.value && englishTexts.value.length > 0)
+  const available = computed(() => canTranslate.value && englishTexts.value.length > 0)
   const waiting = computed(() => active.value && pendingTexts.value.length > 0)
   const notice = computed(() => {
-    if (!waiting.value) return TRANSLATION_DISCLAIMER
+    if (!waiting.value) return TRANSLATION_DISCLAIMERS[source.value]
     if (status.value === 'preparing') return `Preparando o tradutor: ${downloadPercent.value}%. Você pode voltar ao original a qualquer momento.`
     return 'Traduzindo...'
   })
 
   const shown = (text: string) => (active.value ? (translations.value.get(text) ?? text) : text)
 
-  const reportFailure = () => {
+  const reportFailure = (error: unknown) => {
     translatorRequest = null
-    if (active.value) toast.error(FAILURE_MESSAGE)
+    if (active.value) toast.error(translationFailureMessage(error))
     active.value = false
+  }
+
+  const storeTranslations = (originals: string[], translated: string[]) => {
+    const next = new Map(translations.value)
+    originals.forEach((original, index) => next.set(original, translated[index] || original))
+    translations.value = next
   }
 
   const translatePending = async () => {
@@ -50,12 +63,14 @@ export function useTextTranslation(textGroups: () => string[][]) {
     try {
       translatorRequest ??= createPageTranslator((fraction) => (downloadPercent.value = Math.round(fraction * 100)))
       const translator = await translatorRequest
+      source.value = translator.source
       status.value = 'translating'
-      for (let text = pendingTexts.value[0]; active.value && text !== undefined; text = pendingTexts.value[0]) {
-        translations.value = new Map(translations.value).set(text, await translator.translatePage(text))
+      while (active.value && pendingTexts.value.length > 0) {
+        const originals = pendingTexts.value
+        storeTranslations(originals, await translator.translateTexts(originals))
       }
-    } catch {
-      reportFailure()
+    } catch (error) {
+      reportFailure(error)
     } finally {
       status.value = 'idle'
     }
@@ -71,7 +86,7 @@ export function useTextTranslation(textGroups: () => string[][]) {
   })
 
   onMounted(async () => {
-    browserSupportsIt.value = await canTranslateToPortuguese()
+    canTranslate.value = await canTranslateToPortuguese()
   })
 
   onBeforeUnmount(() => {

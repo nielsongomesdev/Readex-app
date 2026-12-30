@@ -8,11 +8,14 @@ import {
   readingProfileController,
   recommendationsController,
   reviewAssistController,
+  translationController,
 } from "../controllers/ai.controller.js";
 import { authenticate } from "../plugins/authenticate.js";
 import type { ReviewAssistInput } from "../services/ai.service.js";
+import { TRANSLATION_MAX_TEXTS, TRANSLATION_MAX_TEXT_LENGTH } from "../services/ai/translation.js";
 
 const aiRateLimit = { max: 30, timeWindow: "1 minute" };
+const translationRateLimit = { max: 60, timeWindow: "1 minute" };
 
 const refreshQuerySchema = {
   querystring: {
@@ -59,6 +62,22 @@ const reviewAssistSchema = {
   },
 } as const;
 
+const translationSchema = {
+  body: {
+    type: "object",
+    required: ["texts"],
+    additionalProperties: false,
+    properties: {
+      texts: {
+        type: "array",
+        minItems: 1,
+        maxItems: TRANSLATION_MAX_TEXTS,
+        items: { type: "string", minLength: 1, maxLength: TRANSLATION_MAX_TEXT_LENGTH },
+      },
+    },
+  },
+} as const;
+
 export async function aiRoutes(app: FastifyInstance) {
   app.get("/ai/status", { onRequest: authenticate }, aiStatusController);
 
@@ -98,5 +117,11 @@ export async function aiRoutes(app: FastifyInstance) {
     "/ai/reviews/assist",
     { schema: reviewAssistSchema, onRequest: authenticate, config: { rateLimit: aiRateLimit } },
     reviewAssistController
+  );
+
+  app.post<{ Body: { texts: string[] } }>(
+    "/ai/translations",
+    { schema: translationSchema, onRequest: authenticate, config: { rateLimit: translationRateLimit } },
+    translationController
   );
 }

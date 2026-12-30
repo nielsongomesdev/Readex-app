@@ -3,7 +3,7 @@ import { api } from './api'
 
 const AI_TIMEOUT_MS = 45000
 
-export type AiFeature = 'insights' | 'recommendations' | 'profile' | 'assistant' | 'reviewAssist'
+export type AiFeature = 'insights' | 'recommendations' | 'profile' | 'assistant' | 'reviewAssist' | 'translation'
 
 export interface AiStatus {
   enabled: boolean
@@ -139,4 +139,5 @@ export const aiApi = {
   clearConversation: () => api.delete('/ai/assistant/conversation'),
   reviewAssist: (payload: { bookId: string; draft: string; rating: number; mode: 'questions' | 'polish' }) =>
     api.post<ReviewAssistResult>('/ai/reviews/assist', payload, aiRequest),
+  translate: (texts: string[]) => api.post<{ translations: string[] }>('/ai/translations', { texts }, aiRequest),
 }

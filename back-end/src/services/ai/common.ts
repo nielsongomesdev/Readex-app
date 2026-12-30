@@ -5,7 +5,9 @@ import { aiProvider } from "../../lib/ai/index.js";
 import { AiProviderError, type AiProvider } from "../../lib/ai/provider.js";
 import { searchCatalog } from "../catalog.service.js";
 
-export const AI_FEATURES = ["insights", "recommendations", "profile", "assistant", "reviewAssist"] as const;
+export const AI_FEATURES = ["insights", "recommendations", "profile", "assistant", "reviewAssist", "translation"] as const;
+
+export const TRANSLATION_USAGE_KIND = "translation";
 
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -37,15 +39,18 @@ export function requireProvider(): AiProvider {
   return aiProvider;
 }
 
+type LimitCheck = (userId: string) => Promise<string | null>;
+
 async function exceededLimitMessage(userId: string): Promise<string | null> {
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const since = (windowMs: number) => new Date(now.getTime() - windowMs);
+  const assistantUsage = { kind: { not: TRANSLATION_USAGE_KIND } };
 
   const [monthly, daily, hourly] = await Promise.all([
-    prisma.aiUsage.count({ where: { createdAt: { gte: startOfMonth } } }),
-    prisma.aiUsage.count({ where: { userId, createdAt: { gte: since(DAY_MS) } } }),
-    prisma.aiUsage.count({ where: { userId, createdAt: { gte: since(HOUR_MS) } } }),
+    prisma.aiUsage.count({ where: { ...assistantUsage, createdAt: { gte: startOfMonth } } }),
+    prisma.aiUsage.count({ where: { ...assistantUsage, userId, createdAt: { gte: since(DAY_MS) } } }),
+    prisma.aiUsage.count({ where: { ...assistantUsage, userId, createdAt: { gte: since(HOUR_MS) } } }),
   ]);
 
   if (monthly > env.aiMonthlyLimit) {
@@ -60,20 +65,20 @@ async function exceededLimitMessage(userId: string): Promise<string | null> {
   return null;
 }
 
-export async function reserveUsage(kind: string, userId: string, provider: AiProvider) {
+export async function reserveUsage(kind: string, userId: string, provider: AiProvider, limitCheck: LimitCheck = exceededLimitMessage) {
   const reservation = await prisma.aiUsage.create({
     data: { kind, userId, provider: provider.name, model: provider.model },
     select: { id: true },
   });
 
-  const limitMessage = await exceededLimitMessage(userId);
+  const limitMessage = await limitCheck(userId);
   if (!limitMessage) return;
 
   await prisma.aiUsage.delete({ where: { id: reservation.id } });
   throw new AppError(limitMessage, 429);
 }
 
-function stripDelimiterTags(text: string): string {
+export function stripDelimiterTags(text: string): string {
   let current = text;
   let previous: string;
   do {

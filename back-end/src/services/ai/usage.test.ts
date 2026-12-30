@@ -39,6 +39,17 @@ describe("reserveUsage", () => {
     expect(aiUsage.delete).not.toHaveBeenCalled();
   });
 
+  it("não conta as traduções no orçamento dos outros recursos de IA", async () => {
+    stubCounts({ monthly: 1, daily: 1, hourly: 1 });
+
+    await reserveUsage("assistant", "u1", PROVIDER);
+
+    expect(aiUsage.count).toHaveBeenCalledTimes(3);
+    for (const [query] of aiUsage.count.mock.calls) {
+      expect(query.where.kind).toEqual({ not: "translation" });
+    }
+  });
+
   it.each([
     ["mensal", { monthly: 301, daily: 1, hourly: 1 }, "mensal"],
     ["por hora", { monthly: 10, daily: 5, hourly: 21 }, "nesta hora"],

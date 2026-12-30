@@ -8,6 +8,7 @@ import {
   getReadingProfile,
   getRecommendations,
   sendAssistantMessage,
+  translateToPortuguese,
   type ReviewAssistInput,
 } from "../services/ai.service.js";
 
@@ -59,4 +60,9 @@ export async function clearConversationController(request: FastifyRequest, reply
 export async function reviewAssistController(request: FastifyRequest<{ Body: ReviewAssistInput }>, reply: FastifyReply) {
   const result = await assistReview(request.user.sub, request.body);
   return reply.status(200).send(result);
+}
+
+export async function translationController(request: FastifyRequest<{ Body: { texts: string[] } }>, reply: FastifyReply) {
+  const translations = await translateToPortuguese(request.body.texts, request.user.sub);
+  return reply.status(200).send({ translations });
 }

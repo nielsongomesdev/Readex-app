@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useFocusMode } from '../../composables/useFocusMode'
 import { usePageTranslation } from '../../composables/usePageTranslation'
-import { TRANSLATION_DISCLAIMER } from '../../services/pageTranslator'
 import AppIcon from '../ui/AppIcon.vue'
 import ProgressBar from '../ui/ProgressBar.vue'
 
@@ -67,8 +66,12 @@ const translation = usePageTranslation(
   () => props.title,
 )
 const pageText = computed(() => translation.translatedText.value ?? props.pages[current.value - 1] ?? '')
+const textLanguage = computed(() => {
+  if (translation.translatedText.value) return 'pt-BR'
+  return translation.isEnglish.value ? 'en' : undefined
+})
 const translationNotice = computed(() => {
-  if (!translation.waiting.value) return TRANSLATION_DISCLAIMER
+  if (!translation.waiting.value) return translation.disclaimer.value
   if (translation.status.value === 'preparing') return `Preparando o tradutor: ${translation.downloadPercent.value}%. Você pode voltar ao original a qualquer momento.`
   return 'Traduzindo a página...'
 })
@@ -237,7 +240,7 @@ onBeforeUnmount(() => {
         translation.waiting.value ? 'opacity-60' : '',
       ]"
       :aria-busy="translation.waiting.value"
-      :lang="translation.translatedText.value ? 'pt-BR' : undefined"
+      :lang="textLanguage"
       @click="onArticleClick"
     >
       <p class="sr-only" role="status" aria-live="polite">Página {{ current }} de {{ pageCount }}</p>

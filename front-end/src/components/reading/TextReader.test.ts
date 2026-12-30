@@ -290,7 +290,7 @@ describe('TextReader com tradução', () => {
     await flushPromises()
 
     expect(wrapper.get('article').text()).toContain('Alice was beginning')
-    expect(wrapper.get('article').attributes('lang')).toBeUndefined()
+    expect(wrapper.get('article').attributes('lang')).toBe('en')
     wrapper.unmount()
   })
 
